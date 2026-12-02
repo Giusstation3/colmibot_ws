@@ -1,4 +1,4 @@
-"""Camara real: v4l2_camera -> lector, fotos y video en el navegador (puerto 8080)."""
+"""Camara real: camara (OpenCV) -> lector, fotos y video en el navegador (puerto 8080)."""
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
@@ -10,11 +10,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('dispositivo', default_value='/dev/video0',
                               description='Camara a usar'),
-        Node(package='v4l2_camera', executable='v4l2_camera_node',
+        Node(package='colmibot_camara', executable='camara_opencv',
              name='camara', output='screen',
-             parameters=[{'video_device': dispositivo,
-                          'image_size': [640, 480],
-                          'output_encoding': 'rgb8'}]),
+             parameters=[{'dispositivo': dispositivo}]),
         Node(package='colmibot_camara', executable='lector_codigos',
              name='lector_codigos', output='screen'),
         Node(package='colmibot_camara', executable='fotos_ronda',
