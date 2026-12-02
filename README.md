@@ -7,8 +7,9 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
 ## Contenido
 
 1. [Estructura del repositorio](#estructura-del-repositorio)
-2. [Actividad 10 – Gemelo digital: COLMIBOT en Gazebo con joystick](#actividad-10--gemelo-digital-colmibot-en-gazebo-con-joystick)
-3. [Actividad 9 – Representación virtual del robot en RViz](#actividad-9--representación-virtual-del-robot-en-rviz)
+2. [Proyecto final – Módulos del sistema de inspección](#proyecto-final--módulos-del-sistema-de-inspección)
+3. [Actividad 10 – Gemelo digital: COLMIBOT en Gazebo con joystick](#actividad-10--gemelo-digital-colmibot-en-gazebo-con-joystick)
+4. [Actividad 9 – Representación virtual del robot en RViz](#actividad-9--representación-virtual-del-robot-en-rviz)
 
 ## Estructura del repositorio
 
@@ -17,6 +18,12 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
     ├── docs/
     │   └── datos_fisicos.csv              # masas, centros de masa e inercias medidos en SolidWorks
     └── src/
+        ├── colmibot_camara/               # cámara: códigos, fotos y video web (Axalli)
+        │   ├── colmibot_camara/           # lector_codigos.py, fotos_ronda.py, imagen_prueba.py
+        │   └── launch/                    # camara.launch.py, prueba_sin_camara.launch.py
+        ├── colmibot_datos/                # datos, registros y audio (JuanPa)
+        │   ├── colmibot_datos/            # maquinas, registro, mantenimiento, generador, sonido
+        │   └── datos/maquinas.csv
         ├── joystick_teleop/               # control con joystick
         │   ├── joystick_teleop/
         │   │   ├── joy_turtle_teleop.py   # control de Turtlesim
@@ -37,6 +44,283 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
             │   └── colmibot.urdf
             ├── package.xml
             └── setup.py
+
+---
+
+## Proyecto final – Módulos del sistema de inspección
+
+Módulos del sistema de rondas de inspección autónomas de COLMIBOT. Cada integrante desarrolla sus módulos en un paquete propio; se comunican por tópicos de ROS 2 y por las funciones del paquete `colmibot_datos`.
+
+### Distribución del trabajo
+
+| Integrante | Módulos | Paquete |
+|---|---|---|
+| Giuseppe | Puente Pi ↔ ESP32, evasión de obstáculos (R1), IMU (R2), navegación a la máquina indicada (R5), control manual e integración (R8) | Por documentar |
+| Axalli | Fotos de la ronda (R3), lectura de códigos de barras (R5) y video en vivo (R6) | `colmibot_camara` |
+| JuanPa | Catálogo de máquinas, bitácora de eventos, guardado de fotos, registro de mantenimiento (R7), generador de códigos de barras y detección de sonidos anormales (R4) | `colmibot_datos` |
+
+### Interfaces entre módulos
+
+| Interfaz | Tipo | Quién la produce | Quién la usa |
+|---|---|---|---|
+| `/codigo_detectado` | `std_msgs/String`, solo el código (por ejemplo `"M-03"`) | `lector_codigos` (Axalli) | Navegación (Giuseppe) y `fotos_ronda` (Axalli) |
+| `/maquina_objetivo` | `std_msgs/String` | Comando del técnico | Navegación (Giuseppe) |
+| `/alerta_sonido` | `std_msgs/String` | `detector_sonido` (JuanPa) | — |
+| `datos/maquinas.csv` | CSV `codigo,nombre,ubicacion` | JuanPa | Todos |
+| `registrar_evento(tipo, detalle)` | Función de Python | JuanPa | Giuseppe, JuanPa y Axalli |
+| `guardar_foto(imagen, maquina)` | Función de Python | JuanPa | Axalli |
+
+Para indicar la máquina destino en una demostración:
+
+~~~bash
+ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
+~~~
+
+### Cámara y máquina indicada (`colmibot_camara`) – Axalli
+
+#### Qué hace
+
+| Nodo | Requisito | Qué hace |
+|---|---|---|
+| `v4l2_camera_node` (paquete `v4l2_camera`) | — | Lee la cámara y publica cada imagen en `/image_raw` (`sensor_msgs/Image`) |
+| `lector_codigos` | R5 | Se suscribe a `/image_raw`, busca códigos Code 128 con `pyzbar` y publica el código en `/codigo_detectado`. Ignora códigos que no estén en `maquinas.csv` y no repite el mismo código antes de 2 s |
+| `fotos_ronda` | R3 | Cuando llega un código a `/codigo_detectado`, guarda la imagen más reciente con `guardar_foto(imagen, maquina)` y registra el evento `FOTO` con `registrar_evento`. No repite foto de la misma máquina antes de 10 s |
+| `web_video_server` (paquete `web_video_server`) | R6 | Sirve el video de `/image_raw` en una página web, en el puerto 8080 |
+| `imagen_prueba` | Pruebas | Publica una imagen de archivo en `/image_raw`, para probar el sistema sin cámara |
+
+#### Arquitectura de comunicación
+
+    Cámara → v4l2_camera_node → /image_raw ─┬→ lector_codigos → /codigo_detectado ("M-03")
+                                             ├→ fotos_ronda → guardar_foto() + registrar_evento('FOTO')
+                                             └→ web_video_server → http://<IP>:8080/stream?topic=/image_raw
+
+#### Dependencias
+
+~~~bash
+sudo apt install python3-pyzbar ros-jazzy-v4l2-camera ros-jazzy-web-video-server ros-jazzy-cv-bridge v4l-utils
+~~~
+
+| Librería | La usa | Instalación |
+|---|---|---|
+| pyzbar (y libzbar) | `lector_codigos` | apt: `python3-pyzbar` (instala `libzbar0t64`) |
+| cv_bridge | Conversión entre imágenes de ROS y OpenCV | apt: `ros-jazzy-cv-bridge` |
+| v4l2_camera | Lectura de la cámara | apt: `ros-jazzy-v4l2-camera` |
+| web_video_server | Video en vivo (R6) | apt: `ros-jazzy-web-video-server` |
+| colmibot_datos | `guardar_foto`, `registrar_evento`, `cargar_maquinas` | Paquete de este repositorio |
+
+#### Compilar
+
+~~~bash
+cd ~/colmibot_ws
+colcon build --packages-select colmibot_datos colmibot_camara
+source install/setup.bash
+~~~
+
+#### Ejecutar con la cámara
+
+~~~bash
+ros2 launch colmibot_camara camara.launch.py
+ros2 launch colmibot_camara camara.launch.py dispositivo:=/dev/video2
+~~~
+
+Por defecto usa `/dev/video0`; con `dispositivo:=` se elige otra cámara. Las cámaras conectadas se ven con `v4l2-ctl --list-devices`.
+
+#### Ejecutar sin cámara (prueba)
+
+~~~bash
+ros2 run colmibot_datos generar_codigos
+ros2 launch colmibot_camara prueba_sin_camara.launch.py
+~~~
+
+Publica `~/colmibot_datos/codigos/M-01.png` como si fuera la cámara. Para simular que el robot llega a otra máquina, en otra terminal:
+
+~~~bash
+ros2 param set /imagen_prueba ruta ~/colmibot_datos/codigos/M-03.png
+~~~
+
+#### Video en vivo (R6)
+
+En la misma computadora: `http://localhost:8080/stream?topic=/image_raw`. Desde otra computadora de la misma red: `http://<IP del robot>:8080/stream?topic=/image_raw` (la IP se ve con `hostname -I`).
+
+#### Comprobaciones
+
+~~~bash
+ros2 topic echo /codigo_detectado
+find ~/colmibot_datos/rondas -name "*.jpg" | sort | tail -5
+tail -5 ~/colmibot_datos/eventos.log
+~~~
+
+#### Parámetros
+
+| Nodo | Parámetro | Valor por defecto | Descripción |
+|---|---|---|---|
+| `lector_codigos` | `topico_imagen` / `topico_codigo` | `/image_raw` / `/codigo_detectado` | Tópicos de entrada y salida |
+| `lector_codigos` | `intervalo_repeticion` | `2.0` | Segundos mínimos para volver a publicar el mismo código |
+| `lector_codigos` | `solo_maquinas_conocidas` | `true` | Ignora códigos que no estén en `maquinas.csv` |
+| `fotos_ronda` | `intervalo_misma_maquina` | `10.0` | Segundos mínimos entre dos fotos de la misma máquina |
+| `imagen_prueba` | `ruta` / `frecuencia` | `~/colmibot_datos/codigos/M-01.png` / `5.0` | Imagen publicada y veces por segundo |
+| `camara` (launch) | `dispositivo` | `/dev/video0` | Cámara a usar |
+
+#### Pruebas realizadas
+
+- `pyzbar` leyó correctamente los tres códigos generados por `generar_codigos` (`M-01`, `M-02` y `M-03`, tipo `CODE128`).
+- Con `prueba_sin_camara.launch.py`: `lector_codigos` publicó `M-01` en `/codigo_detectado` y, al cambiar la imagen, `M-03`; `fotos_ronda` guardó las fotos en la carpeta de la ronda con el nombre `AAAA-MM-DD_HH-MM-SS_MAQUINA.jpg` y registró los eventos `FOTO` en `eventos.log`.
+- El video se vio en Firefox en `http://localhost:8080/stream?topic=/image_raw`.
+- **Pendiente:** probar con la cámara Logitech C920 en el robot y ver el video desde otra computadora de la red.
+
+#### Problemas encontrados y soluciones
+
+| Problema | Causa | Solución |
+|---|---|---|
+| `apt` no encontraba `libzbar0` | En Ubuntu 24.04 el paquete se llama `libzbar0t64` | Se instala solo como dependencia de `python3-pyzbar` |
+| `pip: orden no encontrada` al instalar `python-barcode` | `pip` no venía instalado en la máquina virtual | `sudo apt install python3-pip` |
+| `No module named 'barcode'` al generar los códigos | `python-barcode` no está en los repositorios de Ubuntu | `pip install --break-system-packages python-barcode` |
+| La cámara de la laptop no aparecía en la máquina virtual (`ls /dev/video*` vacío) | VMware la dejaba conectada a Windows y el controlador USB de la máquina virtual era USB 2.0 | Se agregó `imagen_prueba` para probar sin cámara; para usar la cámara: **VM → Removable Devices → (cámara) → Connect** y, con la máquina virtual apagada, **VM → Settings → USB Controller → USB 3.1** |
+| `Todavia no llega ninguna imagen` al arrancar | `lector_codigos` publicó el primer código antes de que `fotos_ronda` recibiera una imagen | No requiere cambios: la siguiente detección, 2 s después, ya toma la foto |
+| `Could not resolve host: github.com` | La red NAT de VMware se queda sin conexión | Reiniciar la máquina virtual o los servicios **VMware NAT Service** y **VMware DHCP Service** en Windows |
+
+### Datos, registros y audio (`colmibot_datos`) – JuanPa
+
+Reúne el catálogo de máquinas, la bitácora de eventos, el guardado de fotos, el registro de mantenimiento (R7), el generador de códigos de barras y la detección de sonidos anormales (R4).
+
+#### Instalación
+
+~~~bash
+cd ~/colmibot_ws
+colcon build --symlink-install --packages-select colmibot_datos
+source install/setup.bash
+~~~
+
+#### Dependencias
+
+En una máquina limpia hay que instalarlas antes de compilar:
+
+~~~bash
+sudo apt install python3-numpy python3-opencv python3-pil libportaudio2
+pip install --break-system-packages python-barcode sounddevice
+~~~
+
+| Librería | La usa | Instalación |
+|---|---|---|
+| numpy | `sonido.py`, `detector_sonido.py` | apt: `python3-numpy` |
+| opencv | `guardar_foto` (`registro.py`) | apt: `python3-opencv` |
+| python-barcode (y Pillow) | `generar_codigos` | pip: `python-barcode`; apt: `python3-pil` |
+| sounddevice (y libportaudio2) | R4 con micrófono | pip: `sounddevice`; apt: `libportaudio2` |
+
+#### Dónde se guardan los datos
+
+Los archivos que se generan al ejecutar quedan en `~/colmibot_datos/` (fuera del repositorio). Se puede cambiar la carpeta con la variable de entorno `COLMIBOT_DATOS`.
+
+| Archivo | Contenido |
+|---|---|
+| `eventos.log` | Bitácora de eventos |
+| `rondas/AAAA-MM-DD_HH-MM-SS/` | Fotos de cada ronda |
+| `mantenimiento.csv` | Última fecha de mantenimiento por máquina |
+| `codigos/` | Imágenes de los códigos de barras |
+| `linea_base_audio.json` | Línea base del ambiente para el detector de sonidos |
+
+#### Catálogo de máquinas
+
+`datos/maquinas.csv` lista las máquinas del área de pruebas. `maquinas.py` lo lee con `cargar_maquinas()`, y lo usan el registro de mantenimiento y el generador de códigos.
+
+~~~csv
+codigo,nombre,ubicacion
+M-01,Torno CNC,Pasillo A
+~~~
+
+#### Bitácora de eventos
+
+~~~python
+from colmibot_datos.registro import registrar_evento
+
+registrar_evento('CHOQUE', 'Golpe frontal a 0.3 m/s')
+~~~
+
+Agrega una línea a `eventos.log` con este formato:
+
+~~~
+2026-11-18 13:05:22 | CHOQUE | Golpe frontal a 0.3 m/s
+~~~
+
+Los tipos se escriben en mayúsculas. Los que se usan hasta ahora: `CHOQUE` (R2), `SONIDO_ANORMAL` (R4), `INICIO_RONDA`, `FIN_RONDA` y `FOTO` (R3).
+
+Para ver un ejemplo con tres líneas:
+
+~~~bash
+ros2 run colmibot_datos ejemplo_registro
+~~~
+
+#### Fotos y rondas
+
+~~~python
+from colmibot_datos.registro import iniciar_ronda, guardar_foto, finalizar_ronda
+
+iniciar_ronda()                    # crea la carpeta de la ronda y registra INICIO_RONDA
+ruta = guardar_foto(imagen, 'M-01')
+finalizar_ronda()                  # registra FIN_RONDA
+~~~
+
+- `guardar_foto(imagen, maquina)` recibe la imagen como arreglo de OpenCV, la guarda en la carpeta de la ronda como `2026-11-18_13-05-22_M-01.jpg` y devuelve la ruta completa del archivo.
+- Si dos fotos de la misma máquina caen en el mismo segundo, la segunda lleva el sufijo `_2`.
+- La ronda en curso se guarda en un archivo, así que nodos distintos comparten la misma carpeta. Si no hay ninguna ronda en curso, `guardar_foto` crea una.
+
+#### Registro de mantenimiento (R7)
+
+~~~bash
+ros2 run colmibot_datos mantenimiento registrar M-01
+ros2 run colmibot_datos mantenimiento registrar M-01 --fecha 2026-11-18
+ros2 run colmibot_datos mantenimiento consultar M-01
+~~~
+
+- Sin `--fecha`, `registrar` guarda la fecha de hoy.
+- Las fechas van en formato `AAAA-MM-DD`.
+- Si el código no existe en `maquinas.csv`, o la fecha no es válida, el programa avisa y no se detiene.
+
+Formato de `mantenimiento.csv`:
+
+~~~csv
+codigo,ultima_fecha
+M-01,2026-11-18
+~~~
+
+#### Códigos de barras
+
+~~~bash
+ros2 run colmibot_datos generar_codigos
+ros2 run colmibot_datos generar_codigos --salida ~/mis_codigos
+~~~
+
+Genera una imagen PNG por máquina del catálogo, en `~/colmibot_datos/codigos/` (`M-01.png`, `M-02.png`, ...). Los códigos son Code 128 a 300 dpi, listos para imprimir. Se leen con librerías como `pyzbar` o `zxing-cpp`; el lector de códigos de barras de OpenCV (`cv2.barcode`) solo reconoce EAN y UPC.
+
+#### Detección de sonidos anormales (R4)
+
+El audio se analiza en ventanas de 0.5 s. De cada ventana se miden el volumen y la energía en 6 bandas de frecuencia, y se comparan con una línea base del ambiente normal.
+
+1. Grabar la línea base:
+
+   ~~~bash
+   ros2 run colmibot_datos grabar_linea_base --segundos 30
+   ros2 run colmibot_datos grabar_linea_base --archivo ambiente.wav
+   ~~~
+
+   Con `--dispositivo` se elige el micrófono por nombre o número. Los archivos WAV deben ser de 16 bits a 16 kHz.
+
+2. Ejecutar el detector:
+
+   ~~~bash
+   ros2 run colmibot_datos detector_sonido
+   ros2 run colmibot_datos detector_sonido --ros-args -p fuente:=prueba.wav
+   ~~~
+
+Cuando una ventana se aleja de la línea base más que el umbral, el nodo publica la alerta en `/alerta_sonido` (`std_msgs/String`) y la registra con `registrar_evento('SONIDO_ANORMAL', ...)`.
+
+| Parámetro | Valor por defecto | Descripción |
+|---|---|---|
+| `fuente` | `micro` | `micro` o la ruta de un archivo WAV |
+| `dispositivo` | vacío | Micrófono (nombre o número) |
+| `linea_base` | `~/colmibot_datos/linea_base_audio.json` | Archivo de la línea base |
+| `umbral` | `4.0` | Desviaciones a partir de las cuales un sonido es anormal |
+| `enfriamiento_s` | `5.0` | Segundos mínimos entre dos alertas |
 
 ---
 
