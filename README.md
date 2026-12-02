@@ -82,7 +82,7 @@ ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 
 | Nodo | Requisito | Qué hace |
 |---|---|---|
-| `v4l2_camera_node` (paquete `v4l2_camera`) | — | Lee la cámara y publica cada imagen en `/image_raw` (`sensor_msgs/Image`) |
+| `camara_opencv` (nodo `camara`) | — | Lee la cámara con OpenCV y publica cada imagen en `/image_raw` (`sensor_msgs/Image`) |
 | `lector_codigos` | R5 | Se suscribe a `/image_raw`, busca códigos Code 128 con `pyzbar` y publica el código en `/codigo_detectado`. Ignora códigos que no estén en `maquinas.csv` y no repite el mismo código antes de 2 s |
 | `fotos_ronda` | R3 | Cuando llega un código a `/codigo_detectado`, guarda la imagen más reciente con `guardar_foto(imagen, maquina)` y registra el evento `FOTO` con `registrar_evento`. No repite foto de la misma máquina antes de 10 s |
 | `web_video_server` (paquete `web_video_server`) | R6 | Sirve el video de `/image_raw` en una página web, en el puerto 8080 |
@@ -90,21 +90,21 @@ ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 
 #### Arquitectura de comunicación
 
-    Cámara → v4l2_camera_node → /image_raw ─┬→ lector_codigos → /codigo_detectado ("M-03")
-                                             ├→ fotos_ronda → guardar_foto() + registrar_evento('FOTO')
-                                             └→ web_video_server → http://<IP>:8080/stream?topic=/image_raw
+    Cámara → camara_opencv → /image_raw ─┬→ lector_codigos → /codigo_detectado ("M-03")
+                                         ├→ fotos_ronda → guardar_foto() + registrar_evento('FOTO')
+                                         └→ web_video_server → http://<IP>:8080/stream?topic=/image_raw
 
 #### Dependencias
 
 ~~~bash
-sudo apt install python3-pyzbar ros-jazzy-v4l2-camera ros-jazzy-web-video-server ros-jazzy-cv-bridge v4l-utils
+sudo apt install python3-pyzbar python3-opencv ros-jazzy-web-video-server ros-jazzy-cv-bridge v4l-utils
 ~~~
 
 | Librería | La usa | Instalación |
 |---|---|---|
 | pyzbar (y libzbar) | `lector_codigos` | apt: `python3-pyzbar` (instala `libzbar0t64`) |
 | cv_bridge | Conversión entre imágenes de ROS y OpenCV | apt: `ros-jazzy-cv-bridge` |
-| v4l2_camera | Lectura de la cámara | apt: `ros-jazzy-v4l2-camera` |
+| OpenCV | `camara_opencv`, lectura de la cámara | apt: `python3-opencv` |
 | web_video_server | Video en vivo (R6) | apt: `ros-jazzy-web-video-server` |
 | colmibot_datos | `guardar_foto`, `registrar_evento`, `cargar_maquinas` | Paquete de este repositorio |
 
@@ -159,14 +159,16 @@ tail -5 ~/colmibot_datos/eventos.log
 | `lector_codigos` | `solo_maquinas_conocidas` | `true` | Ignora códigos que no estén en `maquinas.csv` |
 | `fotos_ronda` | `intervalo_misma_maquina` | `10.0` | Segundos mínimos entre dos fotos de la misma máquina |
 | `imagen_prueba` | `ruta` / `frecuencia` | `~/colmibot_datos/codigos/M-01.png` / `5.0` | Imagen publicada y veces por segundo |
-| `camara` (launch) | `dispositivo` | `/dev/video0` | Cámara a usar |
+| `camara` (`camara_opencv`) | `dispositivo` | `/dev/video0` | Cámara a usar |
+| `camara` (`camara_opencv`) | `ancho` / `alto` / `fps` | `640` / `480` / `15.0` | Resolución e imágenes por segundo |
 
 #### Pruebas realizadas
 
 - `pyzbar` leyó correctamente los tres códigos generados por `generar_codigos` (`M-01`, `M-02` y `M-03`, tipo `CODE128`).
 - Con `prueba_sin_camara.launch.py`: `lector_codigos` publicó `M-01` en `/codigo_detectado` y, al cambiar la imagen, `M-03`; `fotos_ronda` guardó las fotos en la carpeta de la ronda con el nombre `AAAA-MM-DD_HH-MM-SS_MAQUINA.jpg` y registró los eventos `FOTO` en `eventos.log`.
 - El video se vio en Firefox en `http://localhost:8080/stream?topic=/image_raw`.
-- **Pendiente:** probar con la cámara Logitech C920 en el robot y ver el video desde otra computadora de la red.
+- Con la cámara Logitech C920 del robot conectada por USB a la máquina virtual, `camara.launch.py` leyó el código `M-02` mostrado en pantalla y `fotos_ronda` guardó la foto tomada por la cámara.
+- **Pendiente:** montar el sistema en la Raspberry Pi 5 del robot, ver el video desde otra computadora de la red y la prueba de lectura de códigos impresos a la distancia de trabajo (9 de 10 intentos).
 
 #### Problemas encontrados y soluciones
 
@@ -175,7 +177,8 @@ tail -5 ~/colmibot_datos/eventos.log
 | `apt` no encontraba `libzbar0` | En Ubuntu 24.04 el paquete se llama `libzbar0t64` | Se instala solo como dependencia de `python3-pyzbar` |
 | `pip: orden no encontrada` al instalar `python-barcode` | `pip` no venía instalado en la máquina virtual | `sudo apt install python3-pip` |
 | `No module named 'barcode'` al generar los códigos | `python-barcode` no está en los repositorios de Ubuntu | `pip install --break-system-packages python-barcode` |
-| La cámara de la laptop no aparecía en la máquina virtual (`ls /dev/video*` vacío) | VMware la dejaba conectada a Windows y el controlador USB de la máquina virtual era USB 2.0 | Se agregó `imagen_prueba` para probar sin cámara; para usar la cámara: **VM → Removable Devices → (cámara) → Connect** y, con la máquina virtual apagada, **VM → Settings → USB Controller → USB 3.1** |
+| La cámara no mandaba imágenes a la máquina virtual (`Failed mapping device memory`, `select() timeout`) | El controlador USB de la máquina virtual estaba en USB 2.0 | Con la máquina virtual apagada, **VM → Settings → USB Controller → USB 3.1**; después **VM → Removable Devices → (cámara) → Connect** |
+| `v4l2_camera_node` se cerraba al arrancar: `parameter 'white_balance_temperature' ... doesn't comply with integer range` | `v4l2_camera` intenta configurar un valor de balance de blancos que la C920 no acepta | Se creó el nodo `camara_opencv`, que lee la cámara con OpenCV y publica en `/image_raw`; el resto del sistema no cambió |
 | `Todavia no llega ninguna imagen` al arrancar | `lector_codigos` publicó el primer código antes de que `fotos_ronda` recibiera una imagen | No requiere cambios: la siguiente detección, 2 s después, ya toma la foto |
 | `Could not resolve host: github.com` | La red NAT de VMware se queda sin conexión | Reiniciar la máquina virtual o los servicios **VMware NAT Service** y **VMware DHCP Service** en Windows |
 
