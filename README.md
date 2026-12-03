@@ -170,6 +170,18 @@ tail -5 ~/colmibot_datos/eventos.log
 - Con la cámara Logitech C920 del robot conectada por USB a la máquina virtual, `camara.launch.py` leyó el código `M-02` mostrado en pantalla y `fotos_ronda` guardó la foto tomada por la cámara.
 - **Pendiente:** montar el sistema en la Raspberry Pi 5 del robot, ver el video desde otra computadora de la red y la prueba de lectura de códigos impresos a la distancia de trabajo (9 de 10 intentos).
 
+#### Hoja de pruebas
+
+Fecha: 2026-12-03. Equipo: laptop Lenovo IdeaPad, Ubuntu 24.04 en máquina virtual (VirtualBox 7.2.22), cámara C920 en modo Webcam (por USB directo la imagen salía corrupta; en modo Webcam llegaron unas 2 a 3 imágenes por segundo y a veces se detenía). Distancia de trabajo: 20 cm (medida con el código en pantalla).
+
+| Prueba | Requisito | Procedimiento | Criterio | Resultado | ¿Pasa? |
+|---|---|---|---|---|---|
+| P1 | R5 | 10 intentos por código impreso (M-01, M-02, M-03) | ≥ 9 de 10 | No realizada: no se imprimieron los códigos (en pantalla sí se leyeron los tres) | — |
+| P2 | R5 | Código que no está en maquinas.csv | No se publica | Con una botella de agua no se publicó nada; después M-01 sí se leyó | Sí |
+| P3 | R3 | Ronda con M-01, M-02 y M-03 (códigos en pantalla) | Carpeta con fotos bien nombradas y eventos FOTO | Ronda 2026-12-03_17-17-00 con fotos de las tres máquinas y eventos INICIO_RONDA, FOTO y FIN_RONDA | Sí |
+| P4 | R6 | Video en la misma computadora | Se ve en vivo | Se vio en Firefox, con pocas imágenes por segundo | Sí |
+| P5 | R6 | Video desde otra computadora de la red | Se ve en vivo | No realizada: no se probó desde otro equipo | — |
+
 #### Problemas encontrados y soluciones
 
 | Problema | Causa | Solución |
