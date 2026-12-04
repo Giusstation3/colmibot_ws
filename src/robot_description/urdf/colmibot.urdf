@@ -263,4 +263,89 @@
     </sensor>
   </gazebo>
 
+  <!-- Sensores simulados: 3 ToF VL53L0X e IMU BMI270 -->
+  <gazebo reference="tof_link">
+    <sensor name="tof_izquierdo" type="gpu_lidar">
+      <pose>-0.050 0.0745 -0.086 1.570796 1.047198 3.141593</pose>
+      <topic>tof/izquierdo</topic>
+      <gz_frame_id>tof_izquierdo</gz_frame_id>
+      <update_rate>20</update_rate>
+      <always_on>true</always_on>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>5</samples>
+            <min_angle>-0.218</min_angle>
+            <max_angle>0.218</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.03</min>
+          <max>1.2</max>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <stddev>0.005</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+    <sensor name="tof_frontal" type="gpu_lidar">
+      <pose>0 0.0745 -0.101 -1.570796 1.570796 0</pose>
+      <topic>tof/frontal</topic>
+      <gz_frame_id>tof_frontal</gz_frame_id>
+      <update_rate>20</update_rate>
+      <always_on>true</always_on>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>5</samples>
+            <min_angle>-0.218</min_angle>
+            <max_angle>0.218</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.03</min>
+          <max>1.2</max>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <stddev>0.005</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+    <sensor name="tof_derecho" type="gpu_lidar">
+      <pose>0.050 0.0745 -0.086 -1.570796 1.047198 0</pose>
+      <topic>tof/derecho</topic>
+      <gz_frame_id>tof_derecho</gz_frame_id>
+      <update_rate>20</update_rate>
+      <always_on>true</always_on>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>5</samples>
+            <min_angle>-0.218</min_angle>
+            <max_angle>0.218</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.03</min>
+          <max>1.2</max>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <stddev>0.005</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <pose>0 0.055 -0.059 -1.570796 1.570796 0</pose>
+      <topic>imu</topic>
+      <gz_frame_id>imu</gz_frame_id>
+      <update_rate>50</update_rate>
+      <always_on>true</always_on>
+    </sensor>
+  </gazebo>
+
 </robot>
