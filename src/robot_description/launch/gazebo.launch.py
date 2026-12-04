@@ -53,7 +53,8 @@ def generate_launch_description():
         Node(
             package='ros_gz_bridge',
             executable='parameter_bridge',
-            arguments=['/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist'],
+            arguments=['/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
+                       '/image_raw@sensor_msgs/msg/Image[gz.msgs.Image'],
             output='screen'
         ),
         # Joystick -> /cmd_vel

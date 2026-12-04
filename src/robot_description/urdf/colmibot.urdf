@@ -239,4 +239,28 @@
     </plugin>
   </gazebo>
 
+  <!-- Camara simulada (C920): publica en image_raw, igual que la camara real.
+       pose: posicion del lente en camara_link y giro para que mire al frente. -->
+  <gazebo reference="camara_link">
+    <sensor name="camara" type="camera">
+      <pose>0 0.138 -0.058 -1.570796 1.570796 0</pose>
+      <topic>image_raw</topic>
+      <gz_frame_id>camara</gz_frame_id>
+      <update_rate>15</update_rate>
+      <always_on>true</always_on>
+      <camera>
+        <horizontal_fov>1.22</horizontal_fov>
+        <image>
+          <width>640</width>
+          <height>480</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>0.02</near>
+          <far>30</far>
+        </clip>
+      </camera>
+    </sensor>
+  </gazebo>
+
 </robot>
