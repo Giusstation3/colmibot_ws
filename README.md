@@ -337,6 +337,27 @@ Cuando una ventana se aleja de la línea base más que el umbral, el nodo public
 | `umbral` | `4.0` | Desviaciones a partir de las cuales un sonido es anormal |
 | `enfriamiento_s` | `5.0` | Segundos mínimos entre dos alertas |
 
+#### Simulación en Gazebo con cámara simulada
+
+El robot tiene una cámara simulada que publica en `/image_raw`, así que `lector_codigos` y `fotos_ronda` funcionan sin cambios. En simulación no se lanza `camara_opencv`.
+
+~~~bash
+cd ~/colmibot_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+WORLD=$(ros2 pkg prefix colmibot_mundo)/share/colmibot_mundo/worlds/planta.sdf
+QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 ros2 launch robot_description gazebo.launch.py world:=$WORLD x:=-4.0 y:=-2.4 z:=0.05
+~~~
+
+Prueba del 3 de diciembre de 2026 (máquina virtual sin GPU):
+
+| Prueba | Resultado |
+|---|---|
+| Colisión del chasis | El robot se detuvo contra la pared oeste en x = -4.90 |
+| Cámara simulada | Cerca de 1.9 imágenes por segundo |
+| Lectura de códigos | Se leyeron M-01, M-02 y M-03 |
+| Ronda con fotos | Fotos de las tres máquinas y eventos FOTO y FIN_RONDA |
+
+El robot se reposicionó con un comando de Gazebo, por lo que esta ronda no valida manejo ni navegación. El campo de visión de la cámara simulada es aproximado.
+
 ---
 
 ## Actividad 10 – Gemelo digital: COLMIBOT en Gazebo con joystick
