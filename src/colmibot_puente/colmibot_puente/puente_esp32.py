@@ -9,6 +9,7 @@ import math
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import Imu, JointState, LaserScan
 import serial
@@ -57,7 +58,9 @@ class PuenteESP32(Node):
         self.tiempo_ant = None
 
         puerto = p('puerto').value
-        self.serial_ = serial.Serial(puerto, p('baudios').value, timeout=1)
+        # timeout corto: una linea a medias no debe trabar el nodo
+        self.serial_ = serial.Serial(puerto, p('baudios').value,
+                                     timeout=0.05)
         # Polling del serial muy seguido para no perder datos de la ESP32
         self.timer_ = self.create_timer(0.01, self.read_serial)
         self.get_logger().info(f'ESP32 conectada en {puerto}')
@@ -186,8 +189,8 @@ def main(args=None):
     node = PuenteESP32()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass  # Ctrl+C
     finally:
         node.serial_.close()  # cerrar bien la conexion con el puerto serial
         node.destroy_node()
