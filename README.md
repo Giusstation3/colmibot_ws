@@ -1,4 +1,4 @@
-# colmibot_ws – COLMIBOT
+# colmibot_ws - COLMIBOT
 
 Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paquetes de ROS 2 Jazzy (Ubuntu 24.04) desarrollados para el robot móvil diferencial COLMIBOT: control con joystick, representación virtual en RViz y simulación en Gazebo.
 
@@ -7,9 +7,9 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
 ## Contenido
 
 1. [Estructura del repositorio](#estructura-del-repositorio)
-2. [Proyecto final – Módulos del sistema de inspección](#proyecto-final--módulos-del-sistema-de-inspección)
-3. [Actividad 10 – Gemelo digital: COLMIBOT en Gazebo con joystick](#actividad-10--gemelo-digital-colmibot-en-gazebo-con-joystick)
-4. [Actividad 9 – Representación virtual del robot en RViz](#actividad-9--representación-virtual-del-robot-en-rviz)
+2. [Proyecto final - Módulos del sistema de inspección](#proyecto-final---módulos-del-sistema-de-inspección)
+3. [Actividad 10 - Gemelo digital: COLMIBOT en Gazebo con joystick](#actividad-10---gemelo-digital-colmibot-en-gazebo-con-joystick)
+4. [Actividad 9 - Representación virtual del robot en RViz](#actividad-9---representación-virtual-del-robot-en-rviz)
 
 ## Estructura del repositorio
 
@@ -47,7 +47,7 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
 
 ---
 
-## Proyecto final – Módulos del sistema de inspección
+## Proyecto final - Módulos del sistema de inspección
 
 Módulos del sistema de rondas de inspección autónomas de COLMIBOT. Cada integrante desarrolla sus módulos en un paquete propio; se comunican por tópicos de ROS 2 y por las funciones del paquete `colmibot_datos`.
 
@@ -76,7 +76,7 @@ Para indicar la máquina destino en una demostración:
 ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 ~~~
 
-### Cámara y máquina indicada (`colmibot_camara`) – Axalli
+### Cámara y máquina indicada (`colmibot_camara`) - Axalli
 
 #### Qué hace
 
@@ -194,7 +194,7 @@ Fecha: 2026-12-03. Equipo: laptop Lenovo IdeaPad, Ubuntu 24.04 en máquina virtu
 | `Todavia no llega ninguna imagen` al arrancar | `lector_codigos` publicó el primer código antes de que `fotos_ronda` recibiera una imagen | No requiere cambios: la siguiente detección, 2 s después, ya toma la foto |
 | `Could not resolve host: github.com` | La red NAT de VMware se queda sin conexión | Reiniciar la máquina virtual o los servicios **VMware NAT Service** y **VMware DHCP Service** en Windows |
 
-### Datos, registros y audio (`colmibot_datos`) – JuanPa
+### Datos, registros y audio (`colmibot_datos`) - JuanPa
 
 Reúne el catálogo de máquinas, la bitácora de eventos, el guardado de fotos, el registro de mantenimiento (R7), el generador de códigos de barras y la detección de sonidos anormales (R4).
 
@@ -360,7 +360,7 @@ El robot se reposicionó con un comando de Gazebo, por lo que esta ronda no vali
 
 ---
 
-## Actividad 10 – Gemelo digital: COLMIBOT en Gazebo con joystick
+## Actividad 10 - Gemelo digital: COLMIBOT en Gazebo con joystick
 
 ### Video de demostración
 
@@ -376,7 +376,7 @@ Se cargó el modelo del robot (paquete `robot_description` de la actividad anter
 |---|---|
 | Axalli | Nodo `joy_robot_teleop` y su launch: convierte el joystick en comandos de velocidad en `/cmd_vel` |
 | JuanPa | Datos físicos medidos en SolidWorks (`docs/datos_fisicos.csv`) y URDF para Gazebo |
-| Giuseppe | Integración: `gazebo.launch.py` y puente ROS 2 – Gazebo |
+| Giuseppe | Integración: `gazebo.launch.py` y puente ROS 2 - Gazebo |
 
 ### Herramientas utilizadas
 
@@ -446,8 +446,6 @@ El URDF de la actividad 9 solo tenía parte visual. Para Gazebo se agregó:
 | Plugin `DiffDrive` | Calcula la velocidad de cada rueda a partir de la velocidad lineal y angular | — |
 | `robot_state_publisher` | Publica el modelo en `robot_description` | — |
 | `ros_gz_sim create` | Inserta el robot `colmibot` en el mundo a 0.5 m de altura, leyendo `robot_description` | — |
-
-El puente se limitó a un solo tópico (`/cmd_vel`), que es lo mínimo necesario para mover el robot.
 
 **Controles del joystick:**
 
@@ -531,7 +529,7 @@ Después de cualquier cambio hay que volver a compilar (`colcon build`), porque 
 
 ---
 
-## Actividad 9 – Representación virtual del robot en RViz
+## Actividad 9 - Representación virtual del robot en RViz
 
 Paquete `robot_description`: describe el robot con un archivo URDF y permite visualizarlo en RViz.
 
@@ -582,7 +580,7 @@ https://itam2-my.sharepoint.com/:v:/g/personal/giuseppe_valencia_itam_mx/IQA6RDZ
 
 ### Decisiones de diseño y simplificaciones
 
-- **URDF plano, sin xacro.** Es el formato mínimo necesario para este modelo y evita agregar herramientas que no hemos visto en clase.
+- **URDF plano, sin xacro.** Con 7 links no hacía falta.
 - **Un STL por elemento, no por cada pieza del ensamble.** El ensamble tiene muchos componentes pequeños; agrupamos en 7 links los que se ven desde fuera.
 - **Chasis simplificado.** Se quitaron las piezas internas, que no se ven y no afectan la visualización.
 - **Solo geometría visual.** En esta actividad el URDF solo incluía `<visual>`, porque el objetivo era visualizarlo en RViz. Las inercias y colisiones se agregaron en la actividad 10.
