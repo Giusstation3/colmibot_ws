@@ -32,9 +32,12 @@ class Arbitro(Node):
         self.create_subscription(Joy, '/joy', self.joy_cb, 10)
 
         # Ultimo mensaje y hora de llegada de cada fuente
-        self.manual = None
-        self.auto = None
-        self.joy = None
+        self.manual_msg = None
+        self.manual_hora = None
+        self.auto_msg = None
+        self.auto_hora = None
+        self.joy_msg = None
+        self.joy_hora = None
         self.paro = False
         self.paro_ant = False  # para detectar el flanco de subida
 
@@ -43,37 +46,55 @@ class Arbitro(Node):
         self.get_logger().info('Arbitro listo, publicando en /cmd_vel')
 
     def manual_cb(self, msg):
-        self.manual = (msg, self.get_clock().now())
+        self.manual_msg = msg
+        self.manual_hora = self.get_clock().now()
 
     def auto_cb(self, msg):
-        self.auto = (msg, self.get_clock().now())
+        self.auto_msg = msg
+        self.auto_hora = self.get_clock().now()
 
     def boton(self, msg, idx):
-        return 0 <= idx < len(msg.buttons) and msg.buttons[idx] == 1
+        # True si el boton idx existe y esta presionado
+        if idx < 0 or idx >= len(msg.buttons):
+            return False
+        return msg.buttons[idx] == 1
 
     def joy_cb(self, msg):
-        self.joy = (msg, self.get_clock().now())
+        self.joy_msg = msg
+        self.joy_hora = self.get_clock().now()
         paro = self.boton(msg, self.boton_paro)
         if paro and not self.paro_ant:
             self.paro = not self.paro
-            estado = 'activado' if self.paro else 'liberado'
-            self.get_logger().info(f'Paro {estado}')
+            if self.paro:
+                self.get_logger().info('Paro activado')
+            else:
+                self.get_logger().info('Paro liberado')
         self.paro_ant = paro
 
-    def reciente(self, fuente):
+    def reciente(self, hora):
         # True si la fuente mando algo dentro del tiempo limite
-        if fuente is None:
+        if hora is None:
             return False
-        edad = (self.get_clock().now() - fuente[1]).nanoseconds / 1e9
+        diferencia = self.get_clock().now() - hora
+        edad = diferencia.nanoseconds / 1e9  # en segundos
         return edad <= self.tiempo_limite
 
     def publicar(self):
-        mando = (self.reciente(self.joy)
-                 and self.boton(self.joy[0], self.boton_mando))
-        fuente = self.manual if mando else self.auto
+        # El mando cuenta solo si /joy sigue llegando
+        mando = False
+        if self.reciente(self.joy_hora):
+            mando = self.boton(self.joy_msg, self.boton_mando)
+
+        if mando:
+            msg = self.manual_msg
+            hora = self.manual_hora
+        else:
+            msg = self.auto_msg
+            hora = self.auto_hora
+
         cmd = Twist()  # cero por defecto
-        if not self.paro and self.reciente(fuente):
-            cmd = fuente[0]
+        if not self.paro and self.reciente(hora):
+            cmd = msg
         self.pub.publish(cmd)
 
 

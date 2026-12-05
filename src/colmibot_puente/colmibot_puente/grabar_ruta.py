@@ -45,12 +45,15 @@ class GrabarRuta(Node):
         self.guardar()
         self.get_logger().info(f'Ruta nueva (se sobrescribe): {self.archivo}')
 
+    def angulo(self, a):
+        # Deja el angulo entre -pi y pi
+        return math.atan2(math.sin(a), math.cos(a))
+
     def odom_cb(self, msg):
         pos = msg.pose.pose.position
         q = msg.pose.pose.orientation
         theta = 2.0 * math.atan2(q.z, q.w)  # solo yaw
-        self.pose = (pos.x, pos.y, math.atan2(math.sin(theta),
-                                              math.cos(theta)))
+        self.pose = (pos.x, pos.y, self.angulo(theta))
 
         # El robot se alejo de la ultima maquina marcada
         if self.marca is not None and self.distancia(
@@ -59,30 +62,33 @@ class GrabarRuta(Node):
 
         if self.puntos:
             ultimo = self.puntos[-1]
-            giro = self.pose[2] - ultimo[2]
-            giro = abs(math.atan2(math.sin(giro), math.cos(giro)))
+            giro = abs(self.angulo(self.pose[2] - ultimo[2]))
             if (self.distancia(ultimo) <= self.distancia_min
                     and giro <= self.angulo_min):
                 return
-        self.puntos.append([*self.pose, ''])
+        x, y, theta = self.pose
+        self.puntos.append([x, y, theta, ''])
         self.guardar()
 
     def codigo_cb(self, msg):
         codigo = msg.data.strip()
         if self.pose is None or not codigo:
             return  # todavia no llega /odom
-        codigos = [pt[3] for pt in self.puntos]
+        codigos = []
+        for punto in self.puntos:
+            codigos.append(punto[3])
         if codigo in codigos:
             i = codigos.index(codigo)
             if i != self.marca:
                 return  # ya marcada y el robot no sigue ahi
             # Sigue frente a la maquina: se queda la pose mas reciente y
-            # se quitan los puntos grabados despues de marcarla
-            del self.puntos[i:]
-        self.puntos.append([*self.pose, codigo])
+            # se quitan los puntos grabados despues de marcarla (quedan i)
+            while len(self.puntos) > i:
+                self.puntos.pop()
+        x, y, theta = self.pose
+        self.puntos.append([x, y, theta, codigo])
         self.marca = len(self.puntos) - 1
         self.guardar()
-        x, y, theta = self.pose
         self.get_logger().info(
             f'Maquina {codigo} en x={x:.3f} y={y:.3f} theta={theta:.3f} '
             f'-> {self.archivo}')
