@@ -83,7 +83,7 @@ ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 | Nodo | Requisito | Qué hace |
 |---|---|---|
 | `camara_opencv` (nodo `camara`) | — | Lee la cámara con OpenCV y publica cada imagen en `/image_raw` (`sensor_msgs/Image`) |
-| `lector_codigos` | R5 | Se suscribe a `/image_raw`, busca códigos Code 128 con `pyzbar` y publica el código en `/codigo_detectado`. Ignora códigos que no estén en `maquinas.csv` y no repite el mismo código antes de 2 s |
+| `lector_codigos` | R5 | Se suscribe a `/image_raw`, busca códigos Code 128 con `pyzbar` y publica la máquina en `/codigo_detectado`; si el código trae fecha (`M-01\|20261130`), publica además el texto completo en `/codigo_completo`. Ignora códigos que no estén en `maquinas.csv` y no repite el mismo código antes de 2 s |
 | `fotos_ronda` | R3 | Cuando llega un código a `/codigo_detectado` durante una ronda activa (`iniciar_ronda()` ... `finalizar_ronda()`), guarda la imagen más reciente con `guardar_foto(imagen, maquina)` y registra el evento `FOTO` con `registrar_evento`. Toma una sola foto por máquina en cada ronda y no toma fotos fuera de una ronda |
 | `web_video_server` (paquete `web_video_server`) | R6 | Sirve el video de `/image_raw` en una página web, en el puerto 8080 |
 | `imagen_prueba` | Pruebas | Publica una imagen de archivo en `/image_raw`, para probar el sistema sin cámara |
@@ -189,6 +189,7 @@ tail -5 ~/colmibot_datos/eventos.log
 | Nodo | Parámetro | Valor por defecto | Descripción |
 |---|---|---|---|
 | `lector_codigos` | `topico_imagen` / `topico_codigo` | `/image_raw` / `/codigo_detectado` | Tópicos de entrada y salida |
+| `lector_codigos` | `topico_completo` | `/codigo_completo` | Tópico para el texto completo (máquina y fecha) |
 | `lector_codigos` | `intervalo_repeticion` | `2.0` | Segundos mínimos para volver a publicar el mismo código |
 | `lector_codigos` | `solo_maquinas_conocidas` | `true` | Ignora códigos que no estén en `maquinas.csv` |
 | `fotos_ronda` | `solo_durante_ronda` | `true` | Solo toma fotos mientras hay una ronda activa |
