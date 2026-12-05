@@ -64,6 +64,7 @@ Módulos del sistema de rondas de inspección autónomas de COLMIBOT. Cada integ
 | Interfaz | Tipo | Quién la produce | Quién la usa |
 |---|---|---|---|
 | `/codigo_detectado` | `std_msgs/String`, solo el código (por ejemplo `"M-03"`) | `lector_codigos` (Axalli) | Navegación (Giuseppe) y `fotos_ronda` (Axalli) |
+| `/codigo_completo` | `std_msgs/String`, texto completo del código (por ejemplo `"M-03\|20261130"`) | `lector_codigos` (Axalli, pendiente) | Actualización de mantenimiento (JuanPa, pendiente) |
 | `/maquina_objetivo` | `std_msgs/String` | Comando del técnico | Navegación (Giuseppe) |
 | `/alerta_sonido` | `std_msgs/String` | `detector_sonido` (JuanPa) | — |
 | `datos/maquinas.csv` | CSV `codigo,nombre,ubicacion` | JuanPa | Todos |
@@ -299,6 +300,14 @@ M-01,2026-11-18
 ~~~
 
 #### Códigos de barras
+
+Cada código lleva la máquina y la fecha de su último mantenimiento, con el formato `MAQUINA|AAAAMMDD` (por ejemplo `M-01|20261130`). `/codigo_detectado` sigue llevando solo la máquina (`M-01`); el texto completo va en `/codigo_completo`.
+
+~~~bash
+ros2 run colmibot_datos generar_codigos --maquina M-01 --fecha 2026-11-30
+~~~
+
+Sin `--fecha` se usa la registrada en `mantenimiento.csv` y, si no hay, la de hoy.
 
 ~~~bash
 ros2 run colmibot_datos generar_codigos

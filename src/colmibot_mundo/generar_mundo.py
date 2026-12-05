@@ -6,8 +6,8 @@ Las medidas estan en metros. Cambia las constantes de arriba y vuelve a correrlo
 """
 import os
 
-PANEL_ANCHO = 0.30   # ancho del panel del codigo de barras
-PANEL_ALTO = 0.164   # alto del panel (la imagen mide 609x332 px, 0.30 / 1.834)
+PANEL_ANCHO = 0.454  # ancho del panel del codigo de barras
+PANEL_ALTO = 0.164   # alto del panel (la imagen mide 921x332 px, 0.454 / 2.774)
 PANEL_Z = 0.14       # altura del centro del panel (la C920 va a ~0.12 m)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
