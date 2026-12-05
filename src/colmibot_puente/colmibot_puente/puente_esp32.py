@@ -43,10 +43,13 @@ class PuenteESP32(Node):
         self.odom_pub = self.create_publisher(Odometry, '/odom', 10)
         self.joint_pub = self.create_publisher(JointState, '/joint_states', 10)
         self.imu_pub = self.create_publisher(Imu, '/imu/data_raw', 10)
-        self.tof_pubs = {}
-        for nombre in ['izquierdo', 'frontal', 'derecho']:
-            self.tof_pubs[nombre] = self.create_publisher(
-                LaserScan, '/tof/' + nombre, 10)
+        self.tof_izq_pub = self.create_publisher(
+            LaserScan, '/tof/izquierdo', 10)
+        self.tof_frontal_pub = self.create_publisher(
+            LaserScan, '/tof/frontal', 10)
+        self.tof_der_pub = self.create_publisher(
+            LaserScan, '/tof/derecho', 10)
+        # Publica la transformada odom -> base_link en /tf
         self.tf_broadcaster = TransformBroadcaster(self)
         self.create_subscription(Twist, '/cmd_vel', self.cmd_vel_cb, 10)
 
@@ -54,7 +57,9 @@ class PuenteESP32(Node):
         self.x = 0.0
         self.y = 0.0
         self.theta = 0.0
-        self.ticks_ant = None  # la primera lectura E solo sirve de referencia
+        # La primera lectura E solo sirve de referencia
+        self.ticks_izq_ant = None
+        self.ticks_der_ant = None
         self.tiempo_ant = None
 
         puerto = p('puerto').value
@@ -73,11 +78,18 @@ class PuenteESP32(Node):
         v_der = v + w * self.separacion / 2.0
         izq = self.a_pwm(v_izq)
         der = self.a_pwm(v_der)
-        self.serial_.write(f'M,{izq},{der}\n'.encode())
+        mensaje = f'M,{izq},{der}\n'
+        # encode() pasa el texto a bytes, que es lo que manda el serial
+        self.serial_.write(mensaje.encode())
 
     def a_pwm(self, velocidad):
+        # Pasa m/s a PWM entre -255 y 255
         pwm = velocidad / self.v_max * 255.0
-        return int(max(-255.0, min(255.0, pwm)))
+        if pwm > 255.0:
+            pwm = 255.0
+        if pwm < -255.0:
+            pwm = -255.0
+        return int(pwm)
 
     def read_serial(self):
         # Leemos todas las lineas que esten esperando
@@ -88,27 +100,37 @@ class PuenteESP32(Node):
                 if datos[0] == 'E' and len(datos) == 3:
                     self.procesar_encoders(int(datos[1]), int(datos[2]))
                 elif datos[0] == 'I' and len(datos) == 7:
-                    self.procesar_imu([float(d) for d in datos[1:]])
+                    valores = []
+                    for i in range(1, 7):
+                        valores.append(float(datos[i]))
+                    self.procesar_imu(valores)
                 elif datos[0] == 'T' and len(datos) == 4:
-                    self.procesar_tof([float(d) for d in datos[1:]])
-            except (UnicodeDecodeError, ValueError, KeyError):
+                    distancias = []
+                    for i in range(1, 4):
+                        distancias.append(float(datos[i]))
+                    self.procesar_tof(distancias)
+            except (UnicodeDecodeError, ValueError):
                 pass  # linea mal formada, se ignora
 
     def procesar_encoders(self, ticks_izq, ticks_der):
         ahora = self.get_clock().now()
-        if self.ticks_ant is None:
-            self.ticks_ant = (ticks_izq, ticks_der)
+        if self.ticks_izq_ant is None:
+            self.ticks_izq_ant = ticks_izq
+            self.ticks_der_ant = ticks_der
             self.tiempo_ant = ahora
             return
 
         # Distancia recorrida por cada rueda desde la ultima lectura
         m_por_tick = 2.0 * math.pi * self.radio / self.cuentas
-        d_izq = (ticks_izq - self.ticks_ant[0]) * m_por_tick
-        d_der = (ticks_der - self.ticks_ant[1]) * m_por_tick
-        dt = (ahora - self.tiempo_ant).nanoseconds / 1e9
-        self.ticks_ant = (ticks_izq, ticks_der)
+        d_izq = (ticks_izq - self.ticks_izq_ant) * m_por_tick
+        d_der = (ticks_der - self.ticks_der_ant) * m_por_tick
+        dt = (ahora - self.tiempo_ant).nanoseconds / 1e9  # en segundos
+        self.ticks_izq_ant = ticks_izq
+        self.ticks_der_ant = ticks_der
         self.tiempo_ant = ahora
 
+        # Odometria: avance del centro y giro del robot, y se suman a la
+        # pose usando el angulo a mitad del movimiento
         d = (d_izq + d_der) / 2.0
         d_theta = (d_der - d_izq) / self.separacion
         self.x += d * math.cos(self.theta + d_theta / 2.0)
@@ -116,6 +138,8 @@ class PuenteESP32(Node):
         self.theta += d_theta
 
         stamp = ahora.to_msg()
+        # Cuaternion de un giro solo en z (yaw): z = sin(theta/2),
+        # w = cos(theta/2), x = y = 0
         q_z = math.sin(self.theta / 2.0)
         q_w = math.cos(self.theta / 2.0)
 
@@ -132,6 +156,7 @@ class PuenteESP32(Node):
             odom.twist.twist.angular.z = d_theta / dt
         self.odom_pub.publish(odom)
 
+        # La misma pose como transformada odom -> base_link
         tf = TransformStamped()
         tf.header.stamp = stamp
         tf.header.frame_id = 'odom'
@@ -165,7 +190,18 @@ class PuenteESP32(Node):
 
     def procesar_tof(self, distancias_mm):
         stamp = self.get_clock().now().to_msg()
-        for nombre, mm in zip(self.orden_tof, distancias_mm):
+        for i in range(3):
+            nombre = self.orden_tof[i]
+            mm = distancias_mm[i]
+            if nombre == 'izquierdo':
+                publicador = self.tof_izq_pub
+            elif nombre == 'frontal':
+                publicador = self.tof_frontal_pub
+            elif nombre == 'derecho':
+                publicador = self.tof_der_pub
+            else:
+                return  # nombre desconocido en orden_tof
+            # LaserScan de 5 rayos en un cono de unos 25 grados
             scan = LaserScan()
             scan.header.stamp = stamp
             scan.header.frame_id = 'tof_' + nombre
@@ -180,8 +216,11 @@ class PuenteESP32(Node):
                 distancia = -math.inf  # obstaculo demasiado cerca
             elif distancia > scan.range_max:
                 distancia = math.inf  # no ve nada
-            scan.ranges = [distancia] * 5
-            self.tof_pubs[nombre].publish(scan)
+            rangos = []
+            for rayo in range(5):
+                rangos.append(distancia)
+            scan.ranges = rangos
+            publicador.publish(scan)
 
 
 def main(args=None):

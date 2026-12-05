@@ -27,6 +27,7 @@ setup(
             'puente_esp32 = colmibot_puente.puente_esp32:main',
             'arbitro = colmibot_puente.arbitro:main',
             'grabar_ruta = colmibot_puente.grabar_ruta:main',
+            'seguir_ruta = colmibot_puente.seguir_ruta:main',
         ],
     },
 )
