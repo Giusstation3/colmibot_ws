@@ -309,6 +309,13 @@ Genera una imagen PNG por máquina del catálogo, en `~/colmibot_datos/codigos/`
 
 #### Detección de sonidos anormales (R4)
 
+Línea base por máquina: en el primer recorrido se corre `detector_sonido` con `modo:=grabar` y en las rondas siguientes con `modo:=detectar`. Al llegar un código en `/codigo_detectado`, escucha 10 s (`duracion_s`) y usa `lineas_base/<maquina>.json`. En estos modos solo escucha en los puntos de control. Sin `modo` funciona con una sola línea base.
+
+~~~bash
+ros2 run colmibot_datos detector_sonido --ros-args -p modo:=grabar
+ros2 run colmibot_datos detector_sonido --ros-args -p modo:=detectar
+~~~
+
 El audio se analiza en ventanas de 0.5 s. De cada ventana se miden el volumen y la energía en 6 bandas de frecuencia, y se comparan con una línea base del ambiente normal.
 
 1. Grabar la línea base:
