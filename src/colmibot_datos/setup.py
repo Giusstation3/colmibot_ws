@@ -30,6 +30,7 @@ setup(
             'generar_codigos = colmibot_datos.generador:main',
             'grabar_linea_base = colmibot_datos.sonido:main',
             'detector_sonido = colmibot_datos.detector_sonido:main',
+            'consulta_mantenimiento = colmibot_datos.consulta_mantenimiento:main',
         ],
     },
 )
