@@ -1,0 +1,51 @@
+"""Ronda completa en el robot real: ESP32, joystick, arbitro y modulos."""
+import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    pkg_share = get_package_share_directory('robot_description')
+    urdf_file = os.path.join(pkg_share, 'urdf', 'colmibot.urdf')
+    with open(urdf_file, 'r') as f:
+        robot_description = f.read()
+    return LaunchDescription([
+        Node(
+            package='robot_state_publisher',
+            executable='robot_state_publisher',
+            parameters=[{'robot_description': robot_description}],
+            output='screen'
+        ),
+        # Manda /cmd_vel a la ESP32 y publica sus sensores
+        Node(package='colmibot_puente', executable='puente_esp32',
+             name='puente_esp32', output='screen'),
+        # Joystick -> /cmd_vel_manual
+        Node(package='joy', executable='joy_node', name='joy_node',
+             parameters=[{'deadzone': 0.05, 'autorepeat_rate': 20.0}]),
+        Node(package='joystick_teleop', executable='joy_robot_teleop',
+             name='joy_robot_teleop', output='screen',
+             parameters=[{'cmd_vel_topic': '/cmd_vel_manual',
+                          'scale_linear': 0.3,
+                          'scale_angular': 1.5}]),
+        # /cmd_vel_manual y /cmd_vel_auto -> /cmd_vel
+        Node(package='colmibot_puente', executable='arbitro',
+             name='arbitro', output='screen'),
+        Node(package='colmibot_puente', executable='seguir_ruta',
+             name='seguir_ruta', output='screen'),
+        # Camara, lector, fotos y video web
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(get_package_share_directory('colmibot_camara'),
+                             'launch', 'camara.launch.py'))
+        ),
+        Node(package='colmibot_datos', executable='consulta_mantenimiento',
+             name='consulta_mantenimiento', output='screen'),
+        # Microfono y linea base por defecto del nodo
+        Node(package='colmibot_datos', executable='detector_sonido',
+             name='detector_sonido', output='screen'),
+    ])

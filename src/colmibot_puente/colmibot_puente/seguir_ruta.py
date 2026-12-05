@@ -15,6 +15,7 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from sensor_msgs.msg import Imu, LaserScan
 from std_msgs.msg import String
 
 
@@ -31,7 +32,11 @@ class SeguirRuta(Node):
         self.declare_parameter('angulo_giro', 45.0)  # grados, gira quieto
         self.declare_parameter('tolerancia_dist', 0.05)  # m
         self.declare_parameter('tolerancia_ang', 3.0)  # grados
-        self.declare_parameter('espera', 5.0)  # s en cada maquina (RONDA)
+        self.declare_parameter('espera', 10.0)  # s en cada maquina (RONDA)
+        self.declare_parameter('dist_obstaculo', 0.25)  # m, rayo central
+        self.declare_parameter('tiempo_libre', 1.0)  # s libre para seguir
+        self.declare_parameter('umbral_choque', 5.0)  # m/s2 sobre gravedad
+        self.declare_parameter('gravedad', 9.81)  # m/s2
 
         p = self.get_parameter
         self.archivo = os.path.join(carpeta_datos(), 'rutas',
@@ -43,6 +48,10 @@ class SeguirRuta(Node):
         self.tol_dist = p('tolerancia_dist').value
         self.tol_ang = math.radians(p('tolerancia_ang').value)
         self.espera = p('espera').value
+        self.dist_obstaculo = p('dist_obstaculo').value
+        self.tiempo_libre = p('tiempo_libre').value
+        self.umbral_choque = p('umbral_choque').value
+        self.gravedad = p('gravedad').value
 
         self.pose = None  # ultima pose de /odom: (x, y, theta)
         self.ruta = []  # puntos de la ruta: [x, y, theta, codigo]
@@ -56,6 +65,9 @@ class SeguirRuta(Node):
         self.ronda = False
         self.maquina = None  # codigo de la maquina donde esta parado
         self.confirmado = False
+        self.frente = math.inf  # rayo central del ToF frontal (m)
+        self.bloqueado = False  # detenido por un obstaculo
+        self.libre_desde = 0.0  # hora (s) de la ultima lectura cerca
 
         self.pub = self.create_publisher(Twist, '/cmd_vel_auto', 10)
         self.create_subscription(Odometry, '/odom', self.odom_cb, 10)
@@ -63,6 +75,8 @@ class SeguirRuta(Node):
                                  self.orden_cb, 10)
         self.create_subscription(String, '/codigo_detectado',
                                  self.codigo_cb, 10)
+        self.create_subscription(LaserScan, '/tof/frontal', self.tof_cb, 10)
+        self.create_subscription(Imu, '/imu/data_raw', self.imu_cb, 10)
         self.timer_ = self.create_timer(1.0 / p('frecuencia').value,
                                         self.control)
         self.get_logger().info(f'Seguir ruta listo: {self.archivo}')
@@ -85,6 +99,43 @@ class SeguirRuta(Node):
         q = msg.pose.pose.orientation
         theta = 2.0 * math.atan2(q.z, q.w)  # solo yaw
         self.pose = (pos.x, pos.y, self.angulo(theta))
+
+    def tof_cb(self, msg):
+        # Solo el rayo central; -inf es demasiado cerca, inf no ve nada
+        if msg.ranges:
+            self.frente = msg.ranges[len(msg.ranges) // 2]
+
+    def imu_cb(self, msg):
+        # Choque: la aceleracion total se aleja de la gravedad
+        if self.fase != 'avanzar' and self.fase != 'girar':
+            return
+        a = msg.linear_acceleration
+        valor = abs(math.hypot(a.x, a.y, a.z) - self.gravedad)
+        if valor <= self.umbral_choque:
+            return
+        self.fase = 'quieto'
+        self.tramos = []
+        registrar_evento('CHOQUE', f'{valor:.2f} m/s2')
+        self.get_logger().warn(f'Choque detectado ({valor:.2f} m/s2): '
+                               'quieto hasta una orden nueva')
+        if self.ronda:
+            self.ronda = False
+            finalizar_ronda()
+
+    def obstaculo(self):
+        # Espera mientras el rayo central ve algo cerca y un tiempo despues
+        if self.frente < self.dist_obstaculo:
+            if not self.bloqueado:
+                self.bloqueado = True
+                registrar_evento('OBSTACULO', f'frente a {self.frente:.3f} m')
+                self.get_logger().info(f'Obstaculo a {self.frente:.3f} m')
+            self.libre_desde = self.ahora()
+            return True
+        espera = self.ahora() - self.libre_desde
+        if self.bloqueado and espera < self.tiempo_libre:
+            return True
+        self.bloqueado = False
+        return False
 
     def leer_ruta(self):
         # Lee el CSV x,y,theta,codigo (la primera linea es el encabezado)
@@ -198,12 +249,16 @@ class SeguirRuta(Node):
                 x, y, theta = self.pose
                 error = self.angulo(math.atan2(self.ruta[k][1] - y,
                                                self.ruta[k][0] - x) - theta)
+                # Si esta muy desviado gira quieto, aunque haya algo enfrente
+                if abs(error) >= self.angulo_giro:
+                    self.girar(cmd, error)
+                    return
+                if self.obstaculo():
+                    return  # cmd queda en cero
+                # Avanza mas lento mientras mas desviado este
                 self.girar(cmd, error)
-                # Si esta muy desviado gira quieto; si no, avanza mas lento
-                # mientras mas desviado este
-                if abs(error) < self.angulo_giro:
-                    cmd.linear.x = self.vel_lineal * (
-                        1.0 - abs(error) / self.angulo_giro)
+                cmd.linear.x = self.vel_lineal * (
+                    1.0 - abs(error) / self.angulo_giro)
                 return
             self.fase = 'girar'  # llego al ultimo punto del tramo
 
