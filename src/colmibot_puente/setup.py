@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'puente_esp32 = colmibot_puente.puente_esp32:main',
             'arbitro = colmibot_puente.arbitro:main',
+            'grabar_ruta = colmibot_puente.grabar_ruta:main',
         ],
     },
 )
