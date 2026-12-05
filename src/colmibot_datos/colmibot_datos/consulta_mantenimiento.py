@@ -5,9 +5,14 @@ Entradas:
     /codigo_completo  (std_msgs/String), por ejemplo "M-03|20261130"
 Salida: mensaje en la terminal y evento MANTENIMIENTO en eventos.log
 
+Registra una vez por visita: primero la consulta y despues la fecha que
+trae el codigo. Es visita nueva si la maquina se dejo de ver durante
+intervalo_misma_maquina segundos o si empezo otra ronda.
+
 Uso:
     ros2 run colmibot_datos consulta_mantenimiento
 """
+import os
 import time
 from datetime import datetime
 
@@ -16,7 +21,7 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from colmibot_datos.mantenimiento import consultar, registrar
-from colmibot_datos.registro import registrar_evento
+from colmibot_datos.registro import carpeta_datos, registrar_evento
 
 
 def separar(texto):
@@ -33,6 +38,16 @@ def separar(texto):
     return partes[0], dia.strftime('%Y-%m-%d')
 
 
+def ronda_en_curso():
+    """Carpeta de la ronda activa, o None si no hay ronda."""
+    try:
+        ruta = os.path.join(carpeta_datos(), 'ronda_actual.txt')
+        with open(ruta, encoding='utf-8') as f:
+            return f.read().strip() or None
+    except FileNotFoundError:
+        return None
+
+
 class ConsultaMantenimiento(Node):
 
     def __init__(self):
@@ -40,7 +55,10 @@ class ConsultaMantenimiento(Node):
         self.declare_parameter('topico_codigo', '/codigo_detectado')
         self.declare_parameter('topico_completo', '/codigo_completo')
         self.declare_parameter('intervalo_misma_maquina', 10.0)
-        self.ultima_vez = {}
+        self.ultima_vista = {}  # maquina -> hora de la ultima lectura
+        self.ronda = {}         # maquina -> ronda de su ultima visita
+        self.registrada = {}    # maquina -> fecha ya procesada en la visita
+        self.invalidos = {}     # texto invalido -> hora del ultimo aviso
         self.create_subscription(
             String, self.get_parameter('topico_codigo').value, self.codigo_cb, 10)
         self.create_subscription(
@@ -48,18 +66,20 @@ class ConsultaMantenimiento(Node):
             self.completo_cb, 10)
         self.get_logger().info('Mantenimiento listo: espera codigos')
 
-    def _repetido(self, clave):
-        ahora = time.monotonic()
-        espera = self.get_parameter('intervalo_misma_maquina').value
-        if ahora - self.ultima_vez.get(clave, -1e9) < espera:
-            return True
-        self.ultima_vez[clave] = ahora
-        return False
+    def _intervalo(self):
+        return self.get_parameter('intervalo_misma_maquina').value
 
-    def codigo_cb(self, msg):
-        maquina = msg.data.strip().upper()
-        if not maquina or self._repetido(maquina):
+    def _ver(self, maquina):
+        """Anota la lectura y, si empieza una visita, consulta la maquina."""
+        ahora = time.monotonic()
+        ronda = ronda_en_curso()
+        nueva = (ahora - self.ultima_vista.get(maquina, -1e9) >= self._intervalo()
+                 or (ronda is not None and ronda != self.ronda.get(maquina)))
+        self.ultima_vista[maquina] = ahora
+        if not nueva:
             return
+        self.ronda[maquina] = ronda
+        self.registrada.pop(maquina, None)
         fecha, mensaje = consultar(maquina)
         if fecha is None:
             self.get_logger().warn(mensaje)
@@ -67,15 +87,29 @@ class ConsultaMantenimiento(Node):
             self.get_logger().info(mensaje)
         registrar_evento('MANTENIMIENTO', mensaje)
 
+    def codigo_cb(self, msg):
+        maquina = msg.data.strip().upper()
+        if maquina:
+            self._ver(maquina)
+
     def completo_cb(self, msg):
         texto = msg.data.strip().upper()
-        if not texto or self._repetido('completo ' + texto):
+        if not texto:
             return
         datos = separar(texto)
         if datos is None:
-            self.get_logger().warn(f'AVISO: codigo con formato invalido "{texto}"')
+            ahora = time.monotonic()
+            if ahora - self.invalidos.get(texto, -1e9) >= self._intervalo():
+                self.invalidos[texto] = ahora
+                self.get_logger().warn(
+                    f'AVISO: codigo con formato invalido "{texto}"')
             return
-        ok, mensaje = registrar(*datos)
+        maquina, fecha = datos
+        self._ver(maquina)  # asegura que la consulta quede antes
+        if self.registrada.get(maquina) == fecha:
+            return
+        self.registrada[maquina] = fecha
+        ok, mensaje = registrar(maquina, fecha)
         if not ok:
             self.get_logger().warn(mensaje)
             return

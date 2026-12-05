@@ -366,6 +366,12 @@ ros2 run colmibot_datos generar_codigos --salida ~/mis_codigos
 
 Genera una imagen PNG por máquina del catálogo, en `~/colmibot_datos/codigos/` (`M-01.png`, `M-02.png`, ...). Los códigos son Code 128 a 300 dpi, listos para imprimir. Se leen con librerías como `pyzbar` o `zxing-cpp`; el lector de códigos de barras de OpenCV (`cv2.barcode`) solo reconoce EAN y UPC.
 
+#### Mantenimiento durante la ronda (`consulta_mantenimiento`)
+
+Al ver una máquina registra en la bitácora una sola vez por visita: primero la consulta del último mantenimiento y después la fecha que trae el código. Cuenta como visita nueva si la máquina se deja de ver 10 s (`intervalo_misma_maquina`), si empieza otra ronda o, para el registro, si cambia la fecha del código.
+
+Prueba en Gazebo (5 de diciembre de 2026, ronda con `seguir_ruta` hasta M-01): la bitácora recibió dos líneas `MANTENIMIENTO` en ese orden, además de inicio de ronda, foto, llegada, código confirmado, sonido anormal y fin de ronda. La foto y el mantenimiento quedan antes de la llegada porque el código se lee mientras el robot termina de girar.
+
 #### Detección de sonidos anormales (R4)
 
 Línea base por máquina: en el primer recorrido se corre `detector_sonido` con `modo:=grabar` y en las rondas siguientes con `modo:=detectar`. Al llegar un código en `/codigo_detectado`, escucha 10 s (`duracion_s`) y usa `lineas_base/<maquina>.json`. En estos modos solo escucha en los puntos de control. Sin `modo` funciona con una sola línea base.
