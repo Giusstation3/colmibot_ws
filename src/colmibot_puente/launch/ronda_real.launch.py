@@ -3,8 +3,9 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
 
 from launch_ros.actions import Node
 
@@ -15,6 +16,8 @@ def generate_launch_description():
     with open(urdf_file, 'r') as f:
         robot_description = f.read()
     return LaunchDescription([
+        # Primera ronda grabar, siguientes detectar
+        DeclareLaunchArgument('modo', default_value='grabar'),
         Node(
             package='robot_state_publisher',
             executable='robot_state_publisher',
@@ -45,7 +48,8 @@ def generate_launch_description():
         ),
         Node(package='colmibot_datos', executable='consulta_mantenimiento',
              name='consulta_mantenimiento', output='screen'),
-        # Microfono y linea base por defecto del nodo
+        # Microfono; escucha al llegar el codigo de cada maquina
         Node(package='colmibot_datos', executable='detector_sonido',
-             name='detector_sonido', output='screen'),
+             name='detector_sonido', output='screen',
+             parameters=[{'modo': LaunchConfiguration('modo')}]),
     ])

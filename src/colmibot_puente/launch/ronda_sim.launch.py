@@ -5,7 +5,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 
 from launch_ros.actions import Node
 
@@ -15,9 +15,10 @@ def generate_launch_description():
     world = os.path.join(mundo_share, 'worlds', 'planta.sdf')
     audio = os.path.join(mundo_share, 'audio')
     return LaunchDescription([
-        # WAV que se usa en vez del microfono
-        DeclareLaunchArgument('audio',
-                              default_value=os.path.join(audio, 'anormal.wav')),
+        # Primera ronda grabar (normal.wav), siguientes detectar
+        DeclareLaunchArgument('modo', default_value='grabar'),
+        # WAV de colmibot_mundo/audio que se usa en vez del microfono
+        DeclareLaunchArgument('audio', default_value='normal.wav'),
         # Gazebo en la marca de inicio, sin el joystick que publica en /cmd_vel
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -50,6 +51,7 @@ def generate_launch_description():
              name='consulta_mantenimiento', output='screen'),
         Node(package='colmibot_datos', executable='detector_sonido',
              name='detector_sonido', output='screen',
-             parameters=[{'fuente': LaunchConfiguration('audio'),
-                          'linea_base': os.path.join(audio, 'base_sim.json')}]),
+             parameters=[{'modo': LaunchConfiguration('modo'),
+                          'fuente': PathJoinSubstitution(
+                              [audio, LaunchConfiguration('audio')])}]),
     ])
