@@ -214,11 +214,11 @@ Fecha: 2026-12-03. Equipo: laptop Lenovo IdeaPad, Ubuntu 24.04 en máquina virtu
 
 | Prueba | Requisito | Procedimiento | Criterio | Resultado | ¿Pasa? |
 |---|---|---|---|---|---|
-| P1 | R5 | 10 intentos por código impreso (M-01, M-02, M-03) | ≥ 9 de 10 | No realizada: no se imprimieron los códigos (en pantalla sí se leyeron los tres) | — |
+| P1 | R5 | 10 intentos por código impreso (M-01, M-02, M-03) | ≥ 9 de 10 | 10 de 10 con el código impreso de M-02 (verificado en vivo; no se guardó registro). M-01 y M-03 impresos no se probaron (en pantalla sí se leyeron) | Sí, con M-02 |
 | P2 | R5 | Código que no está en maquinas.csv | No se publica | Con una botella de agua no se publicó nada; después M-01 sí se leyó | Sí |
 | P3 | R3 | Ronda con M-01, M-02 y M-03 (códigos en pantalla) | Carpeta con fotos bien nombradas y eventos FOTO | Ronda 2026-12-03_17-17-00 con fotos de las tres máquinas y eventos INICIO_RONDA, FOTO y FIN_RONDA | Sí |
 | P4 | R6 | Video en la misma computadora | Se ve en vivo | Se vio en Firefox, con pocas imágenes por segundo | Sí |
-| P5 | R6 | Video desde otra computadora de la red | Se ve en vivo | No realizada: no se probó desde otro equipo | — |
+| P5 | R6 | Video desde otra computadora de la red | Se ve en vivo | Se vio en vivo desde otra computadora de la red | Sí |
 
 #### Hoja de pruebas en simulación
 
