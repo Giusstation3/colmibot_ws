@@ -84,7 +84,7 @@ ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 |---|---|---|
 | `camara_opencv` (nodo `camara`) | — | Lee la cámara con OpenCV y publica cada imagen en `/image_raw` (`sensor_msgs/Image`) |
 | `lector_codigos` | R5 | Se suscribe a `/image_raw`, busca códigos Code 128 con `pyzbar` y publica el código en `/codigo_detectado`. Ignora códigos que no estén en `maquinas.csv` y no repite el mismo código antes de 2 s |
-| `fotos_ronda` | R3 | Cuando llega un código a `/codigo_detectado`, guarda la imagen más reciente con `guardar_foto(imagen, maquina)` y registra el evento `FOTO` con `registrar_evento`. No repite foto de la misma máquina antes de 10 s |
+| `fotos_ronda` | R3 | Cuando llega un código a `/codigo_detectado` durante una ronda activa (`iniciar_ronda()` ... `finalizar_ronda()`), guarda la imagen más reciente con `guardar_foto(imagen, maquina)` y registra el evento `FOTO` con `registrar_evento`. Toma una sola foto por máquina en cada ronda y no toma fotos fuera de una ronda |
 | `web_video_server` (paquete `web_video_server`) | R6 | Sirve el video de `/image_raw` en una página web, en el puerto 8080 |
 | `imagen_prueba` | Pruebas | Publica una imagen de archivo en `/image_raw`, para probar el sistema sin cámara |
 
@@ -138,6 +138,40 @@ Publica `~/colmibot_datos/codigos/M-01.png` como si fuera la cámara. Para simul
 ros2 param set /imagen_prueba ruta ~/colmibot_datos/codigos/M-03.png
 ~~~
 
+#### Ejecutar en simulación (Gazebo)
+
+En simulación la imagen la publica la cámara de Gazebo en `/image_raw`, así que no se lanza `camara_opencv`.
+
+~~~bash
+# Terminal 1: Gazebo con el mundo de la planta
+cd ~/colmibot_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+WORLD=$(ros2 pkg prefix colmibot_mundo)/share/colmibot_mundo/worlds/planta.sdf
+QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 ros2 launch robot_description gazebo.launch.py world:=$WORLD x:=-4.0 y:=-2.4 z:=0.05
+
+# Terminal 2: lector, fotos y video web (esperar a que salga "Lector listo")
+ros2 launch colmibot_camara simulacion.launch.py
+~~~
+
+Las fotos solo se toman con una ronda activa:
+
+~~~bash
+python3 -c "from colmibot_datos.registro import iniciar_ronda; print(iniciar_ronda())"
+# ... el robot pasa frente a las máquinas ...
+python3 -c "from colmibot_datos.registro import finalizar_ronda; finalizar_ronda()"
+~~~
+
+Para colocar el robot frente a una máquina sin manejarlo (por ejemplo, frente a M-01, mirando al sur):
+
+~~~bash
+gz service -s /world/planta/set_pose --reqtype gz.msgs.Pose --reptype gz.msgs.Boolean --timeout 10000 --req "name: 'colmibot', position: {x: -2.5, y: -2.4, z: 0.05}, orientation: {x: 0, y: 0, z: -0.7071, w: 0.7071}"
+~~~
+
+| Máquina | Panel del código | Posición del robot (x, y) | Orientación (z, w) |
+|---|---|---|---|
+| M-01 | (-2.5, -3.0), mira al norte | (-2.5, -2.4) | (-0.7071, 0.7071), mira al sur |
+| M-02 | (2.5, -3.0), mira al norte | (2.5, -2.4) | (-0.7071, 0.7071), mira al sur |
+| M-03 | (2.5, 3.0), mira al sur | (2.5, 2.4) | (0.7071, 0.7071), mira al norte |
+
 #### Video en vivo (R6)
 
 En la misma computadora: `http://localhost:8080/stream?topic=/image_raw`. Desde otra computadora de la misma red: `http://<IP del robot>:8080/stream?topic=/image_raw` (la IP se ve con `hostname -I`).
@@ -157,7 +191,9 @@ tail -5 ~/colmibot_datos/eventos.log
 | `lector_codigos` | `topico_imagen` / `topico_codigo` | `/image_raw` / `/codigo_detectado` | Tópicos de entrada y salida |
 | `lector_codigos` | `intervalo_repeticion` | `2.0` | Segundos mínimos para volver a publicar el mismo código |
 | `lector_codigos` | `solo_maquinas_conocidas` | `true` | Ignora códigos que no estén en `maquinas.csv` |
-| `fotos_ronda` | `intervalo_misma_maquina` | `10.0` | Segundos mínimos entre dos fotos de la misma máquina |
+| `fotos_ronda` | `solo_durante_ronda` | `true` | Solo toma fotos mientras hay una ronda activa |
+| `fotos_ronda` | `una_por_maquina` | `true` | Una sola foto por máquina en cada ronda |
+| `fotos_ronda` | `intervalo_misma_maquina` | `10.0` | Segundos mínimos entre dos fotos de la misma máquina (si `una_por_maquina` es `false`) |
 | `imagen_prueba` | `ruta` / `frecuencia` | `~/colmibot_datos/codigos/M-01.png` / `5.0` | Imagen publicada y veces por segundo |
 | `camara` (`camara_opencv`) | `dispositivo` | `/dev/video0` | Cámara a usar |
 | `camara` (`camara_opencv`) | `ancho` / `alto` / `fps` | `640` / `480` / `15.0` | Resolución e imágenes por segundo |
@@ -170,7 +206,7 @@ tail -5 ~/colmibot_datos/eventos.log
 - Con la cámara Logitech C920 del robot conectada por USB a la máquina virtual, `camara.launch.py` leyó el código `M-02` mostrado en pantalla y `fotos_ronda` guardó la foto tomada por la cámara.
 - **Pendiente:** montar el sistema en la Raspberry Pi 5 del robot, ver el video desde otra computadora de la red y la prueba de lectura de códigos impresos a la distancia de trabajo (9 de 10 intentos).
 
-#### Hoja de pruebas
+#### Hoja de pruebas con la cámara real
 
 Fecha: 2026-12-03. Equipo: laptop Lenovo IdeaPad, Ubuntu 24.04 en máquina virtual (VirtualBox 7.2.22), cámara C920 en modo Webcam (por USB directo la imagen salía corrupta; en modo Webcam llegaron unas 2 a 3 imágenes por segundo y a veces se detenía). Distancia de trabajo: 20 cm (medida con el código en pantalla).
 
@@ -181,6 +217,17 @@ Fecha: 2026-12-03. Equipo: laptop Lenovo IdeaPad, Ubuntu 24.04 en máquina virtu
 | P3 | R3 | Ronda con M-01, M-02 y M-03 (códigos en pantalla) | Carpeta con fotos bien nombradas y eventos FOTO | Ronda 2026-12-03_17-17-00 con fotos de las tres máquinas y eventos INICIO_RONDA, FOTO y FIN_RONDA | Sí |
 | P4 | R6 | Video en la misma computadora | Se ve en vivo | Se vio en Firefox, con pocas imágenes por segundo | Sí |
 | P5 | R6 | Video desde otra computadora de la red | Se ve en vivo | No realizada: no se probó desde otro equipo | — |
+
+#### Hoja de pruebas en simulación
+
+Fecha: 2026-12-05. Equipo: Ubuntu 24.04 en máquina virtual VMware (sin GPU), Gazebo Sim 8.15, mundo `planta.sdf`, `simulacion.launch.py`. El robot se colocó frente a cada panel, a 0.6 m, con el servicio `set_pose` de Gazebo; esta prueba no valida el manejo ni la navegación.
+
+| Prueba | Requisito | Procedimiento | Criterio | Resultado | ¿Pasa? |
+|---|---|---|---|---|---|
+| S1 | R5 | Robot frente a M-01, M-02 y M-03 | Se publica el código correcto en `/codigo_detectado` | Se publicaron `M-01`, `M-02` y `M-03`, cada uno frente a su máquina | Sí |
+| S2 | R3 | Ronda `2026-12-05_14-18-06` pasando por las tres máquinas | Una foto por máquina en la carpeta de la ronda, con eventos `FOTO` | 3 fotos (`M-01`, `M-02`, `M-03`) y eventos `INICIO_RONDA`, 3 `FOTO` y `FIN_RONDA` | Sí |
+| S3 | R3 | Robot frente a M-03 durante 15 s después de `FIN_RONDA` | No se toman fotos ni se crean carpetas | `fotos_ronda` respondió "no hay ronda activa: no se toma foto" y no se creó ninguna carpeta | Sí |
+| S4 | R6 | Video en Firefox: `http://localhost:8080/stream?topic=/image_raw` | Se ve la cámara simulada | Se vieron los paneles de M-01, M-02 y M-03 con su código, con pocas imágenes por segundo | Sí |
 
 #### Problemas encontrados y soluciones
 
@@ -193,6 +240,8 @@ Fecha: 2026-12-03. Equipo: laptop Lenovo IdeaPad, Ubuntu 24.04 en máquina virtu
 | `v4l2_camera_node` se cerraba al arrancar: `parameter 'white_balance_temperature' ... doesn't comply with integer range` | `v4l2_camera` intenta configurar un valor de balance de blancos que la C920 no acepta | Se creó el nodo `camara_opencv`, que lee la cámara con OpenCV y publica en `/image_raw`; el resto del sistema no cambió |
 | `Todavia no llega ninguna imagen` al arrancar | `lector_codigos` publicó el primer código antes de que `fotos_ronda` recibiera una imagen | No requiere cambios: la siguiente detección, 2 s después, ya toma la foto |
 | `Could not resolve host: github.com` | La red NAT de VMware se queda sin conexión | Reiniciar la máquina virtual o los servicios **VMware NAT Service** y **VMware DHCP Service** en Windows |
+| En simulación, `set_pose` respondió `Service call timed out` y el robot llegó a M-03 después de `FIN_RONDA` | La máquina virtual sin GPU es lenta; además los nodos tardaron cerca de un minuto en arrancar | Esperar a que salga `Lector listo` antes de iniciar la ronda, `--timeout 10000` en `set_pose` y 20 s frente a cada máquina |
+| Con el robot quieto frente a una máquina se tomaba una foto cada 10 s, y después de `FIN_RONDA` se creaba otra carpeta de ronda | `fotos_ronda` tomaba fotos sin revisar si había ronda activa, y `guardar_foto` crea una ronda nueva si no hay ninguna | `fotos_ronda` ahora solo toma fotos con una ronda activa y una por máquina en cada ronda (parámetros `solo_durante_ronda` y `una_por_maquina`) |
 
 ### Datos, registros y audio (`colmibot_datos`) – JuanPa
 
