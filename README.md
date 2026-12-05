@@ -64,7 +64,7 @@ Módulos del sistema de rondas de inspección autónomas de COLMIBOT. Cada integ
 | Interfaz | Tipo | Quién la produce | Quién la usa |
 |---|---|---|---|
 | `/codigo_detectado` | `std_msgs/String`, solo el código (por ejemplo `"M-03"`) | `lector_codigos` (Axalli) | Navegación (Giuseppe) y `fotos_ronda` (Axalli) |
-| `/codigo_completo` | `std_msgs/String`, texto completo del código (por ejemplo `"M-03\|20261130"`) | `lector_codigos` (Axalli, pendiente) | Actualización de mantenimiento (JuanPa, pendiente) |
+| `/codigo_completo` | `std_msgs/String`, texto completo del código (por ejemplo `"M-03\|20261130"`) | `lector_codigos` (Axalli) | `consulta_mantenimiento` (JuanPa) |
 | `/maquina_objetivo` | `std_msgs/String` | Comando del técnico | Navegación (Giuseppe) |
 | `/alerta_sonido` | `std_msgs/String` | `detector_sonido` (JuanPa) | — |
 | `datos/maquinas.csv` | CSV `codigo,nombre,ubicacion` | JuanPa | Todos |
@@ -423,6 +423,18 @@ Prueba del 3 de diciembre de 2026 (máquina virtual sin GPU):
 | Ronda con fotos | Fotos de las tres máquinas y eventos FOTO y FIN_RONDA |
 
 El robot se reposicionó con un comando de Gazebo, por lo que esta ronda no valida manejo ni navegación. El campo de visión de la cámara simulada es aproximado.
+
+#### Ronda en Gazebo con ruta grabada (5 de diciembre de 2026)
+
+Ruta grabada con `grabar_ruta` desde el inicio hasta M-01 y repetida con `seguir_ruta` (orden `RONDA`, `espera:=12.0` para cubrir los 10 s de escucha). Junto con ellos corrieron `arbitro`, `lector_codigos`, `fotos_ronda`, `consulta_mantenimiento` y `detector_sonido`. Gazebo se reinició entre rondas.
+
+| Ronda | Modo y audio | Resultado |
+|---|---|---|
+| 1 | `grabar`, `normal.wav` | Llegada y código confirmado en M-01, foto, mantenimiento registrado y línea base de M-01 guardada |
+| 2 | `detectar`, `anormal.wav` | La bitácora recibió inicio de ronda, mantenimiento, foto, llegada, código confirmado, `SONIDO_ANORMAL` en M-01 (banda 2000-4000 Hz, puntaje 12.9) y fin de ronda |
+| 3 | `detectar`, `normal.wav` | La misma bitácora, sin `SONIDO_ANORMAL` |
+
+Límites de la prueba: solo la máquina M-01; el audio sale de archivos WAV y no de un micrófono; `normal.wav` es el mismo audio de la línea base, así que no mide falsas alarmas con otro ruido; no se probaron choque ni obstáculos; los nodos se arrancaron con un launch temporal que no está en el repositorio.
 
 ---
 
