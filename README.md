@@ -19,11 +19,20 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
     │   └── datos_fisicos.csv              # masas, centros de masa e inercias medidos en SolidWorks
     └── src/
         ├── colmibot_camara/               # cámara: códigos, fotos y video web (Axalli)
-        │   ├── colmibot_camara/           # lector_codigos.py, fotos_ronda.py, imagen_prueba.py
-        │   └── launch/                    # camara.launch.py, prueba_sin_camara.launch.py
+        │   ├── colmibot_camara/           # camara_opencv, lector_codigos, fotos_ronda, imagen_prueba
+        │   └── launch/                    # camara, prueba_sin_camara y simulacion (.launch.py)
         ├── colmibot_datos/                # datos, registros y audio (JuanPa)
-        │   ├── colmibot_datos/            # maquinas, registro, mantenimiento, generador, sonido
+        │   ├── colmibot_datos/            # maquinas, registro, mantenimiento, consulta_mantenimiento,
+        │   │                              # generador, sonido, detector_sonido
         │   └── datos/maquinas.csv
+        ├── colmibot_mundo/                # mundo de Gazebo y audios de prueba (JuanPa)
+        │   ├── audio/                     # normal.wav, anormal.wav, ambiente.wav, base_sim.json
+        │   ├── textures/                  # códigos de barras de los paneles (M-01, M-02, M-03)
+        │   ├── worlds/planta.sdf          # mundo generado por generar_mundo.py
+        │   └── generar_mundo.py, generar_audio.py
+        ├── colmibot_puente/               # puente con la ESP32 y ruta (Giuseppe)
+        │   ├── colmibot_puente/           # puente_esp32, arbitro, grabar_ruta, seguir_ruta
+        │   └── esp32_puente/              # firmware esp32_puente.ino
         ├── joystick_teleop/               # control con joystick
         │   ├── joystick_teleop/
         │   │   ├── joy_turtle_teleop.py   # control de Turtlesim
@@ -65,8 +74,11 @@ Módulos del sistema de rondas de inspección autónomas de COLMIBOT. Cada integ
 |---|---|---|---|
 | `/codigo_detectado` | `std_msgs/String`, solo el código (por ejemplo `"M-03"`) | `lector_codigos` (Axalli) | Navegación (Giuseppe) y `fotos_ronda` (Axalli) |
 | `/codigo_completo` | `std_msgs/String`, texto completo del código (por ejemplo `"M-03\|20261130"`) | `lector_codigos` (Axalli) | `consulta_mantenimiento` (JuanPa) |
-| `/maquina_objetivo` | `std_msgs/String` | Comando del técnico | Navegación (Giuseppe) |
-| `/alerta_sonido` | `std_msgs/String` | `detector_sonido` (JuanPa) | — |
+| `/maquina_objetivo` | `std_msgs/String`, un código de máquina o `RONDA` | Comando del técnico | `seguir_ruta` (Giuseppe) |
+| `/alerta_sonido` | `std_msgs/String`, descripción del sonido anormal | `detector_sonido` (JuanPa) | — |
+| `/image_raw` | `sensor_msgs/Image` | `camara_opencv` o la cámara de Gazebo | `lector_codigos` y `fotos_ronda` (Axalli) |
+| `/cmd_vel_manual` y `/cmd_vel_auto` | `geometry_msgs/Twist` | Joystick y `seguir_ruta` | `arbitro` (Giuseppe), que publica `/cmd_vel` |
+| `/odom` | `nav_msgs/Odometry` | `puente_esp32` o Gazebo | `grabar_ruta` y `seguir_ruta` (Giuseppe) |
 | `datos/maquinas.csv` | CSV `codigo,nombre,ubicacion` | JuanPa | Todos |
 | `registrar_evento(tipo, detalle)` | Función de Python | JuanPa | Giuseppe, JuanPa y Axalli |
 | `guardar_foto(imagen, maquina)` | Función de Python | JuanPa | Axalli |
@@ -308,7 +320,16 @@ Agrega una línea a `eventos.log` con este formato:
 2026-11-18 13:05:22 | CHOQUE | Golpe frontal a 0.3 m/s
 ~~~
 
-Los tipos se escriben en mayúsculas. Los que se usan hasta ahora: `CHOQUE` (R2), `SONIDO_ANORMAL` (R4), `INICIO_RONDA`, `FIN_RONDA` y `FOTO` (R3).
+Los tipos se escriben en mayúsculas:
+
+| Tipo | Lo registra | Cuándo |
+|---|---|---|
+| `INICIO_RONDA` y `FIN_RONDA` | `iniciar_ronda()` y `finalizar_ronda()` | Al empezar y terminar una ronda |
+| `FOTO` | `fotos_ronda` (R3) | Al guardar la foto de una máquina |
+| `MANTENIMIENTO` | `consulta_mantenimiento` (R7) | Una vez por visita: la consulta y la fecha que trae el código |
+| `SONIDO_ANORMAL` | `detector_sonido` (R4) | Cuando una ventana de audio se aleja de la línea base |
+| `LLEGADA` y `CODIGO_CONFIRMADO` | `seguir_ruta` | Al llegar a una máquina y al leer su código ahí |
+| `CHOQUE` (R2) | Aún no lo registra ningún nodo de `main`; solo aparece en el ejemplo | — |
 
 Para ver un ejemplo con tres líneas:
 
