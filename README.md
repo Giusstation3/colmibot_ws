@@ -64,7 +64,7 @@ Módulos del sistema de rondas de inspección autónomas de COLMIBOT. Cada integ
 | Interfaz | Tipo | Quién la produce | Quién la usa |
 |---|---|---|---|
 | `/codigo_detectado` | `std_msgs/String`, solo el código (por ejemplo `"M-03"`) | `lector_codigos` (Axalli) | Navegación (Giuseppe) y `fotos_ronda` (Axalli) |
-| `/codigo_completo` | `std_msgs/String`, texto completo del código (por ejemplo `"M-03\|20261130"`) | `lector_codigos` (Axalli, pendiente) | Actualización de mantenimiento (JuanPa, pendiente) |
+| `/codigo_completo` | `std_msgs/String`, texto completo del código (por ejemplo `"M-03\|20261130"`) | `lector_codigos` (Axalli) | `consulta_mantenimiento` (JuanPa) |
 | `/maquina_objetivo` | `std_msgs/String` | Comando del técnico | Navegación (Giuseppe) |
 | `/alerta_sonido` | `std_msgs/String` | `detector_sonido` (JuanPa) | — |
 | `datos/maquinas.csv` | CSV `codigo,nombre,ubicacion` | JuanPa | Todos |
@@ -214,11 +214,11 @@ Fecha: 2026-12-03. Equipo: laptop Lenovo IdeaPad, Ubuntu 24.04 en máquina virtu
 
 | Prueba | Requisito | Procedimiento | Criterio | Resultado | ¿Pasa? |
 |---|---|---|---|---|---|
-| P1 | R5 | 10 intentos por código impreso (M-01, M-02, M-03) | ≥ 9 de 10 | No realizada: no se imprimieron los códigos (en pantalla sí se leyeron los tres) | — |
+| P1 | R5 | 10 intentos por código impreso (M-01, M-02, M-03) | ≥ 9 de 10 | 10 de 10 con el código impreso de M-02 (verificado en vivo; no se guardó registro). M-01 y M-03 impresos no se probaron (en pantalla sí se leyeron) | Sí, con M-02 |
 | P2 | R5 | Código que no está en maquinas.csv | No se publica | Con una botella de agua no se publicó nada; después M-01 sí se leyó | Sí |
 | P3 | R3 | Ronda con M-01, M-02 y M-03 (códigos en pantalla) | Carpeta con fotos bien nombradas y eventos FOTO | Ronda 2026-12-03_17-17-00 con fotos de las tres máquinas y eventos INICIO_RONDA, FOTO y FIN_RONDA | Sí |
 | P4 | R6 | Video en la misma computadora | Se ve en vivo | Se vio en Firefox, con pocas imágenes por segundo | Sí |
-| P5 | R6 | Video desde otra computadora de la red | Se ve en vivo | No realizada: no se probó desde otro equipo | — |
+| P5 | R6 | Video desde otra computadora de la red | Se ve en vivo | Se vio en vivo desde otra computadora de la red | Sí |
 
 #### Hoja de pruebas en simulación
 
@@ -366,6 +366,12 @@ ros2 run colmibot_datos generar_codigos --salida ~/mis_codigos
 
 Genera una imagen PNG por máquina del catálogo, en `~/colmibot_datos/codigos/` (`M-01.png`, `M-02.png`, ...). Los códigos son Code 128 a 300 dpi, listos para imprimir. Se leen con librerías como `pyzbar` o `zxing-cpp`; el lector de códigos de barras de OpenCV (`cv2.barcode`) solo reconoce EAN y UPC.
 
+#### Mantenimiento durante la ronda (`consulta_mantenimiento`)
+
+Al ver una máquina registra en la bitácora una sola vez por visita: primero la consulta del último mantenimiento y después la fecha que trae el código. Cuenta como visita nueva si la máquina se deja de ver 10 s (`intervalo_misma_maquina`), si empieza otra ronda o, para el registro, si cambia la fecha del código.
+
+Prueba en Gazebo (5 de diciembre de 2026, ronda con `seguir_ruta` hasta M-01): la bitácora recibió dos líneas `MANTENIMIENTO` en ese orden, además de inicio de ronda, foto, llegada, código confirmado, sonido anormal y fin de ronda. La foto y el mantenimiento quedan antes de la llegada porque el código se lee mientras el robot termina de girar.
+
 #### Detección de sonidos anormales (R4)
 
 Línea base por máquina: en el primer recorrido se corre `detector_sonido` con `modo:=grabar` y en las rondas siguientes con `modo:=detectar`. Al llegar un código en `/codigo_detectado`, escucha 10 s (`duracion_s`) y usa `lineas_base/<maquina>.json`. En estos modos solo escucha en los puntos de control. Sin `modo` funciona con una sola línea base.
@@ -423,6 +429,18 @@ Prueba del 3 de diciembre de 2026 (máquina virtual sin GPU):
 | Ronda con fotos | Fotos de las tres máquinas y eventos FOTO y FIN_RONDA |
 
 El robot se reposicionó con un comando de Gazebo, por lo que esta ronda no valida manejo ni navegación. El campo de visión de la cámara simulada es aproximado.
+
+#### Ronda en Gazebo con ruta grabada (5 de diciembre de 2026)
+
+Ruta grabada con `grabar_ruta` desde el inicio hasta M-01 y repetida con `seguir_ruta` (orden `RONDA`, `espera:=12.0` para cubrir los 10 s de escucha). Junto con ellos corrieron `arbitro`, `lector_codigos`, `fotos_ronda`, `consulta_mantenimiento` y `detector_sonido`. Gazebo se reinició entre rondas.
+
+| Ronda | Modo y audio | Resultado |
+|---|---|---|
+| 1 | `grabar`, `normal.wav` | Llegada y código confirmado en M-01, foto, mantenimiento registrado y línea base de M-01 guardada |
+| 2 | `detectar`, `anormal.wav` | La bitácora recibió inicio de ronda, mantenimiento, foto, llegada, código confirmado, `SONIDO_ANORMAL` en M-01 (banda 2000-4000 Hz, puntaje 12.9) y fin de ronda |
+| 3 | `detectar`, `normal.wav` | La misma bitácora, sin `SONIDO_ANORMAL` |
+
+Límites de la prueba: solo la máquina M-01; el audio sale de archivos WAV y no de un micrófono; `normal.wav` es el mismo audio de la línea base, así que no mide falsas alarmas con otro ruido; no se probaron choque ni obstáculos; los nodos se arrancaron con un launch temporal que no está en el repositorio.
 
 ---
 
