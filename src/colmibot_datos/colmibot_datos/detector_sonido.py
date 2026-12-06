@@ -16,6 +16,9 @@ Uso:
 Con un WAV en vez del microfono (en grabar y detectar se lee desde el
 inicio en cada maquina):
     ... --ros-args -p fuente:=prueba.wav
+Con carpeta_audio, en modo detectar cada maquina usa su propio WAV
+(anormal_M-01.wav, ...) de esa carpeta, o fuente si no existe:
+    ... -p modo:=detectar -p fuente:=normal.wav -p carpeta_audio:=audio/
 """
 import os
 import queue
@@ -48,6 +51,7 @@ class DetectorSonido(Node):
         self.declare_parameter('duracion_s', 10.0)
         self.declare_parameter('intervalo_misma_maquina', 60.0)
         self.declare_parameter('topico_codigo', '/codigo_detectado')
+        self.declare_parameter('carpeta_audio', '')  # anormal_<MAQUINA>.wav
 
         self.modo = self.get_parameter('modo').value
         if self.modo not in ('', 'grabar', 'detectar'):
@@ -150,11 +154,25 @@ class DetectorSonido(Node):
         while not self.cola.empty():
             self.cola.get_nowait()
         if not self.es_micro:
-            self.ventanas = sonido.ventanas(self.audio, self.fs, self.ventana_s)
+            self.ventanas = sonido.ventanas(
+                self._audio_de(maquina), self.fs, self.ventana_s)
         self.capturadas = []
         self.ultima_alerta = -1e9
         self.maquina = maquina
         self.get_logger().info(f'{maquina}: escuchando {self.duracion:.0f} s')
+
+    def _audio_de(self, maquina):
+        """Audio de la maquina: su WAV de carpeta_audio (solo al detectar) o fuente."""
+        carpeta = self.get_parameter('carpeta_audio').value
+        if self.modo == 'detectar' and carpeta:
+            ruta = os.path.join(os.path.expanduser(carpeta),
+                                f'anormal_{maquina}.wav')
+            if os.path.exists(ruta):
+                audio, fs = sonido.leer_wav(ruta)
+                if fs == self.fs:
+                    return audio
+                self.get_logger().warn(f'{ruta}: frecuencia distinta, se usa fuente')
+        return self.audio
 
     def _procesar_cola(self):
         while not self.cola.empty():
@@ -247,4 +265,3 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
-

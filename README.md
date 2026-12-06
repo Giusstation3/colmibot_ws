@@ -26,7 +26,7 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
         │   │                              # generador, sonido, detector_sonido
         │   └── datos/maquinas.csv
         ├── colmibot_mundo/                # mundo de Gazebo y audios de prueba (JuanPa)
-        │   ├── audio/                     # normal.wav, anormal.wav, ambiente.wav, base_sim.json
+        │   ├── audio/                     # normal, anormal, anormal_M-01..03 y ambiente (.wav), base_sim.json
         │   ├── textures/                  # códigos de barras de los paneles (M-01, M-02, M-03)
         │   ├── worlds/planta.sdf          # mundo generado por generar_mundo.py
         │   └── generar_mundo.py, generar_audio.py
@@ -396,6 +396,16 @@ Prueba en Gazebo (5 de diciembre de 2026, ronda con `seguir_ruta` hasta M-01): l
 #### Detección de sonidos anormales (R4)
 
 Línea base por máquina: en el primer recorrido se corre `detector_sonido` con `modo:=grabar` y en las rondas siguientes con `modo:=detectar`. Al llegar un código en `/codigo_detectado`, escucha 10 s (`duracion_s`) y usa `lineas_base/<maquina>.json`. En estos modos solo escucha en los puntos de control. Sin `modo` funciona con una sola línea base.
+
+Audio de simulación por máquina: `generar_audio.py` (en `colmibot_mundo`) crea `anormal_M-01.wav` (pitido de 2 kHz), `anormal_M-02.wav` (golpe suave) y `anormal_M-03.wav` (chirrido de 6 kHz), todos dentro de los primeros 10 s, que es lo que se escucha en cada máquina. Con `carpeta_audio` y `modo:=detectar`, cada máquina usa su archivo `anormal_<MAQUINA>.wav` y, si no existe, el de `fuente`. La línea base se graba con `normal.wav`.
+
+~~~bash
+AUDIO=$(ros2 pkg prefix colmibot_mundo)/share/colmibot_mundo/audio
+ros2 run colmibot_datos detector_sonido --ros-args -p modo:=grabar -p fuente:=$AUDIO/normal.wav
+ros2 run colmibot_datos detector_sonido --ros-args -p modo:=detectar -p fuente:=$AUDIO/normal.wav -p carpeta_audio:=$AUDIO
+~~~
+
+Prueba en Gazebo (5 de diciembre de 2026, robot colocado frente a cada máquina): las tres líneas base se grabaron con `normal.wav` y al detectar salió una alerta por máquina con puntajes distintos: M-01 12.9 (2000-4000 Hz), M-02 9.0 (500-1000 Hz) y M-03 10.0 (4000-8000 Hz). Un audio normal no dio alertas en una prueba aparte fuera de ROS. Los audios son archivos y no prueban el micrófono real.
 
 ~~~bash
 ros2 run colmibot_datos detector_sonido --ros-args -p modo:=grabar
