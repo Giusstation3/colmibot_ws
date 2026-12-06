@@ -34,9 +34,20 @@ class SeguirRuta(Node):
         self.declare_parameter('tolerancia_ang', 3.0)  # grados
         self.declare_parameter('espera', 10.0)  # s en cada maquina (RONDA)
         self.declare_parameter('dist_obstaculo', 0.25)  # m, rayo central
+        # ToF izquierdo y derecho, en diagonal hacia adelante
+        self.declare_parameter('dist_diagonal', 0.25)  # m
         self.declare_parameter('tiempo_libre', 1.0)  # s libre para seguir
+        self.declare_parameter('espera_obstaculo', 3.0)  # s antes de rodear
+        self.declare_parameter('paso_lado', 0.35)  # m de lado al rodear
+        self.declare_parameter('espacio_lado', 0.40)  # m libres para rodear
+        self.declare_parameter('intentos_max', 3)  # rodeos antes de rendirse
         self.declare_parameter('umbral_choque', 5.0)  # m/s2 sobre gravedad
         self.declare_parameter('gravedad', 9.81)  # m/s2
+        # Anclaje en cada maquina con las lecturas de ToF grabadas
+        self.declare_parameter('tolerancia_lados', 0.005)  # m, izq - der
+        self.declare_parameter('tolerancia_frente', 0.01)  # m
+        self.declare_parameter('vel_anclar', 0.05)  # m/s maxima
+        self.declare_parameter('tiempo_anclar', 15.0)  # s maximo
 
         p = self.get_parameter
         self.archivo = os.path.join(carpeta_datos(), 'rutas',
@@ -49,25 +60,53 @@ class SeguirRuta(Node):
         self.tol_ang = math.radians(p('tolerancia_ang').value)
         self.espera = p('espera').value
         self.dist_obstaculo = p('dist_obstaculo').value
+        self.dist_diagonal = p('dist_diagonal').value
         self.tiempo_libre = p('tiempo_libre').value
+        self.espera_obstaculo = p('espera_obstaculo').value
+        self.paso_lado = p('paso_lado').value
+        self.espacio_lado = p('espacio_lado').value
+        self.intentos_max = p('intentos_max').value
         self.umbral_choque = p('umbral_choque').value
         self.gravedad = p('gravedad').value
+        self.tol_lados = p('tolerancia_lados').value
+        self.tol_frente = p('tolerancia_frente').value
+        self.vel_anclar = p('vel_anclar').value
+        self.tiempo_anclar = p('tiempo_anclar').value
 
-        self.pose = None  # ultima pose de /odom: (x, y, theta)
-        self.ruta = []  # puntos de la ruta: [x, y, theta, codigo]
+        self.pose = None  # ultima pose de /odom corregida: (x, y, theta)
+        self.crudo = None  # ultima pose de /odom sin corregir
+        # Correccion del ultimo anclaje: giro y traslacion de odom a la ruta
+        self.corr = (0.0, 0.0, 0.0)  # (dx, dy, dtheta)
+        self.ancla_desde = 0.0  # hora (s) en que empezo a anclar
+        # Puntos de la ruta: [x, y, theta, codigo, frente, izq, der]
+        self.ruta = []
         self.tramos = []  # tramos pendientes, cada uno es una lista de indices
         self.camino = []  # tramo actual
         self.i = 0  # punto actual dentro del tramo
         # Fases: quieto, avanzar (sigue puntos), girar (a la theta final),
-        # espera (parado en una maquina durante la RONDA)
+        # espera (parado en una maquina durante la RONDA), lado (paso de
+        # lado para rodear un obstaculo), buscar (punto libre para regresar),
+        # anclar (frente a la maquina con los ToF para corregir /odom)
         self.fase = 'quieto'
         self.hasta = 0.0  # hora (s) en que termina la espera
         self.ronda = False
         self.maquina = None  # codigo de la maquina donde esta parado
         self.confirmado = False
         self.frente = math.inf  # rayo central del ToF frontal (m)
+        self.izquierda = math.inf  # rayo central del ToF izquierdo (m)
+        self.derecha = math.inf  # rayo central del ToF derecho (m)
+        self.alcance = 1.2  # m, alcance del ToF frontal (range_max)
         self.bloqueado = False  # detenido por un obstaculo
         self.libre_desde = 0.0  # hora (s) de la ultima lectura cerca
+        self.bloqueo_desde = 0.0  # hora (s) en que se detuvo
+        self.bloqueo_pose = (0.0, 0.0)  # donde se detuvo (x, y)
+        self.bloqueo_dist = 0.0  # distancia al obstaculo al detenerse
+        self.intentos = 0  # veces que ha intentado rodear este obstaculo
+        self.atorado = False  # ya aviso que no puede pasar
+        self.rumbo = 0.0  # angulo del paso de lado
+        self.inicio_lado = (0.0, 0.0)  # donde empezo el paso de lado
+        self.j = 0  # punto candidato para regresar a la ruta
+        self.reingreso = -1  # punto donde regreso a la ruta
 
         self.pub = self.create_publisher(Twist, '/cmd_vel_auto', 10)
         self.create_subscription(Odometry, '/odom', self.odom_cb, 10)
@@ -76,6 +115,10 @@ class SeguirRuta(Node):
         self.create_subscription(String, '/codigo_detectado',
                                  self.codigo_cb, 10)
         self.create_subscription(LaserScan, '/tof/frontal', self.tof_cb, 10)
+        self.create_subscription(LaserScan, '/tof/izquierdo',
+                                 self.tof_izq_cb, 10)
+        self.create_subscription(LaserScan, '/tof/derecho',
+                                 self.tof_der_cb, 10)
         self.create_subscription(Imu, '/imu/data_raw', self.imu_cb, 10)
         self.timer_ = self.create_timer(1.0 / p('frecuencia').value,
                                         self.control)
@@ -98,16 +141,35 @@ class SeguirRuta(Node):
         pos = msg.pose.pose.position
         q = msg.pose.pose.orientation
         theta = 2.0 * math.atan2(q.z, q.w)  # solo yaw
-        self.pose = (pos.x, pos.y, self.angulo(theta))
+        self.crudo = (pos.x, pos.y, self.angulo(theta))
+        self.pose = self.corregir(self.crudo)
+
+    def corregir(self, crudo):
+        # Pose en la ruta: gira dtheta la pose de /odom y traslada (dx, dy)
+        x, y, theta = crudo
+        dx, dy, dth = self.corr
+        c = math.cos(dth)
+        s = math.sin(dth)
+        return (c * x - s * y + dx, s * x + c * y + dy,
+                self.angulo(theta + dth))
 
     def tof_cb(self, msg):
         # Solo el rayo central; -inf es demasiado cerca, inf no ve nada
         if msg.ranges:
             self.frente = msg.ranges[len(msg.ranges) // 2]
+            self.alcance = msg.range_max
+
+    def tof_izq_cb(self, msg):
+        if msg.ranges:
+            self.izquierda = msg.ranges[len(msg.ranges) // 2]
+
+    def tof_der_cb(self, msg):
+        if msg.ranges:
+            self.derecha = msg.ranges[len(msg.ranges) // 2]
 
     def imu_cb(self, msg):
         # Choque: la aceleracion total se aleja de la gravedad
-        if self.fase != 'avanzar' and self.fase != 'girar':
+        if self.fase == 'quieto' or self.fase == 'espera':
             return
         a = msg.linear_acceleration
         valor = abs(math.hypot(a.x, a.y, a.z) - self.gravedad)
@@ -123,13 +185,31 @@ class SeguirRuta(Node):
             finalizar_ronda()
 
     def obstaculo(self):
-        # Espera mientras el rayo central ve algo cerca y un tiempo despues
+        # True mientras hay algo cerca enfrente o en las diagonales; tras la
+        # espera intenta rodearlo
+        sensor = ''
         if self.frente < self.dist_obstaculo:
+            sensor = 'frente'
+            distancia = self.frente
+        elif self.izquierda < self.dist_diagonal:
+            sensor = 'izquierdo'
+            distancia = self.izquierda
+        elif self.derecha < self.dist_diagonal:
+            sensor = 'derecho'
+            distancia = self.derecha
+        if sensor:
             if not self.bloqueado:
                 self.bloqueado = True
-                registrar_evento('OBSTACULO', f'frente a {self.frente:.3f} m')
-                self.get_logger().info(f'Obstaculo a {self.frente:.3f} m')
+                self.bloqueo_desde = self.ahora()
+                if not self.atorado:
+                    registrar_evento('OBSTACULO',
+                                     f'{sensor} a {distancia:.3f} m')
+                    self.get_logger().info(
+                        f'Obstaculo ({sensor}) a {distancia:.3f} m')
             self.libre_desde = self.ahora()
+            espera = self.ahora() - self.bloqueo_desde
+            if not self.atorado and espera >= self.espera_obstaculo:
+                self.rodear()
             return True
         espera = self.ahora() - self.libre_desde
         if self.bloqueado and espera < self.tiempo_libre:
@@ -137,16 +217,115 @@ class SeguirRuta(Node):
         self.bloqueado = False
         return False
 
+    def rodear(self):
+        # Paso de lado hacia donde los ToF laterales ven mas espacio
+        if self.intentos >= self.intentos_max:
+            self.atascado('ya intento rodearlo')
+            return
+        if (self.izquierda < self.espacio_lado
+                and self.derecha < self.espacio_lado):
+            self.atascado('sin espacio a los lados')
+            return
+        x, y, theta = self.pose
+        if self.izquierda >= self.derecha:
+            self.rumbo = self.angulo(theta + math.pi / 2.0)
+            lado = 'izquierda'
+        else:
+            self.rumbo = self.angulo(theta - math.pi / 2.0)
+            lado = 'derecha'
+        self.bloqueo_pose = (x, y)
+        # Distancia al obstaculo: la lectura mas cercana de los tres ToF
+        cerca = min(self.frente, self.izquierda, self.derecha)
+        self.bloqueo_dist = max(cerca, 0.0)
+        self.inicio_lado = None
+        self.intentos = self.intentos + 1
+        self.reingreso = len(self.camino)  # aun no regresa a la ruta
+        self.fase = 'lado'
+        registrar_evento('RODEAR', f'por la {lado}')
+        self.get_logger().info(f'Rodeando el obstaculo por la {lado}')
+
+    def atascado(self, motivo):
+        # No puede pasar: se queda quieto y avisa para tomar el control
+        self.atorado = True
+        self.bloqueado = True
+        self.bloqueo_desde = self.ahora()
+        self.fase = 'avanzar'
+        # No vuelve a intentar hasta pasar el punto actual
+        if self.reingreso < self.i:
+            self.reingreso = self.i
+        registrar_evento('OBSTACULO_ATORADO', motivo)
+        self.get_logger().warn(f'Obstaculo sin paso ({motivo}): tomar el '
+                               'control con L1')
+
+    def hacerse_a_un_lado(self, cmd):
+        # Gira hacia el rumbo y avanza paso_lado metros
+        x, y, theta = self.pose
+        error = self.angulo(self.rumbo - theta)
+        if abs(error) > self.tol_ang:
+            self.girar(cmd, error)
+            return
+        if self.inicio_lado is None:
+            self.inicio_lado = (x, y)
+        avance = math.hypot(x - self.inicio_lado[0], y - self.inicio_lado[1])
+        if avance >= self.paso_lado:
+            self.j = self.i
+            self.fase = 'buscar'
+            return
+        if self.frente < self.dist_obstaculo:
+            self.atascado('algo enfrente en el paso de lado')
+            return
+        cmd.linear.x = self.vel_lineal
+
+    def buscar(self, cmd):
+        # Punto de la ruta mas cercano, mas alla del obstaculo, con el
+        # camino libre segun el ToF frontal
+        while self.j < len(self.camino):
+            punto = self.ruta[self.camino[self.j]]
+            d = math.hypot(punto[0] - self.bloqueo_pose[0],
+                           punto[1] - self.bloqueo_pose[1])
+            if d > self.bloqueo_dist:
+                break
+            self.j = self.j + 1
+        if self.j >= len(self.camino):
+            self.atascado('sin puntos libres en la ruta')
+            return
+        k = self.camino[self.j]
+        if self.distancia(k) > self.alcance:
+            self.atascado('ningun punto libre al alcance del sensor')
+            return
+        x, y, theta = self.pose
+        error = self.angulo(math.atan2(self.ruta[k][1] - y,
+                                       self.ruta[k][0] - x) - theta)
+        if abs(error) > self.tol_ang:
+            self.girar(cmd, error)
+            return
+        if self.frente > self.distancia(k):
+            self.i = self.j
+            self.reingreso = self.j
+            self.bloqueado = False
+            self.fase = 'avanzar'
+            self.get_logger().info(f'Regresa a la ruta en el punto {k}')
+            return
+        self.j = self.j + 1  # camino ocupado, prueba el siguiente
+
     def leer_ruta(self):
-        # Lee el CSV x,y,theta,codigo (la primera linea es el encabezado)
+        # Lee el CSV x,y,theta,codigo,frente,izq,der (la primera linea es el
+        # encabezado); un CSV viejo sin las lecturas de ToF tambien sirve
         ruta = []
         try:
             with open(self.archivo, encoding='utf-8') as f:
                 lineas = f.read().splitlines()
             for linea in lineas[1:]:
                 datos = linea.split(',')
-                ruta.append([float(datos[0]), float(datos[1]),
-                             float(datos[2]), datos[3].strip()])
+                punto = [float(datos[0]), float(datos[1]),
+                         float(datos[2]), datos[3].strip()]
+                # Lecturas frente, izq, der; None si estan vacias o no hay
+                for n in range(4, 7):
+                    valor = None
+                    if n < len(datos) and datos[n].strip():
+                        valor = float(datos[n])
+                    punto.append(valor)
+                ruta.append(punto)
         except (OSError, ValueError, IndexError) as e:
             self.get_logger().warn(f'No se pudo leer la ruta: {e}')
             return []
@@ -211,6 +390,10 @@ class SeguirRuta(Node):
     def siguiente(self):
         # Pasa al siguiente tramo o termina
         self.maquina = None
+        self.bloqueado = False
+        self.atorado = False
+        self.intentos = 0
+        self.reingreso = -1
         if self.tramos:
             self.camino = self.tramos.pop(0)
             self.i = 0
@@ -221,6 +404,73 @@ class SeguirRuta(Node):
             self.ronda = False
             finalizar_ronda()
             self.get_logger().info('Ronda terminada')
+
+    def valido(self, valor):
+        # Lectura de ToF utilizable: hay dato y no es inf ni -inf
+        return valor is not None and math.isfinite(valor)
+
+    def anclar(self, cmd):
+        # Repite frente a la maquina las lecturas de ToF grabadas y corrige
+        # /odom con la pose grabada de la maquina
+        x, y, theta, codigo, frente, izq, der = self.ruta[self.camino[-1]]
+        if self.ahora() - self.ancla_desde > self.tiempo_anclar:
+            registrar_evento('ANCLAJE_FALLIDO', f'{codigo} tiempo agotado, '
+                             'sigue sin corregir')
+            self.get_logger().warn(f'Anclaje en {codigo}: tiempo agotado, '
+                                   'sigue sin corregir')
+            self.llegada(codigo)
+            return
+        usados = ''
+        # a. Angulo: la diferencia izq - der igual a la grabada
+        if (self.valido(izq) and self.valido(der)
+                and self.valido(self.izquierda)
+                and self.valido(self.derecha)):
+            error = (self.izquierda - self.derecha) - (izq - der)
+            if abs(error) > self.tol_lados:
+                # Girar a la izquierda alarga el izquierdo y acorta el derecho
+                self.girar(cmd, -error)
+                return
+            usados = 'lados'
+        # b. Distancia: el frontal igual al grabado
+        if self.valido(frente) and self.valido(self.frente):
+            error = self.frente - frente
+            if abs(error) > self.tol_frente:
+                cmd.linear.x = max(-self.vel_anclar,
+                                   min(self.vel_anclar, error))
+                return
+            usados = usados + ' frente'
+        if not usados:
+            return  # los ToF no ven la maquina: espera hasta el limite
+        # c. Correccion: la pose cruda actual corresponde a la grabada
+        ox, oy, oth = self.crudo
+        dth = self.angulo(theta - oth)
+        c = math.cos(dth)
+        s = math.sin(dth)
+        self.corr = (x - (c * ox - s * oy), y - (s * ox + c * oy), dth)
+        self.pose = self.corregir(self.crudo)
+        dx, dy, dth = self.corr
+        registrar_evento('ANCLAJE', f'{codigo} dx={dx:.3f} dy={dy:.3f} '
+                         f'dtheta={math.degrees(dth):.2f} grados '
+                         f'({usados.strip()})')
+        self.get_logger().info(
+            f'Anclaje en {codigo} ({usados.strip()}): dx={dx:.3f} '
+            f'dy={dy:.3f} dtheta={math.degrees(dth):.2f} grados, pose '
+            f'cruda x={ox:.3f} y={oy:.3f} theta={oth:.3f}')
+        self.llegada(codigo)
+
+    def llegada(self, codigo):
+        # Parado en la maquina: registra y espera (RONDA) o se queda quieto
+        px, py, pth = self.pose
+        registrar_evento('LLEGADA', f'{codigo} x={px:.3f} y={py:.3f} '
+                         f'theta={pth:.3f}')
+        self.get_logger().info(f'Llegada a {codigo} x={px:.3f} '
+                               f'y={py:.3f} theta={pth:.3f}')
+        self.fase = 'quieto'
+        if self.ronda:
+            self.fase = 'espera'
+            self.hasta = self.ahora() + self.espera
+        self.maquina = codigo
+        self.confirmado = False
 
     def girar(self, cmd, error):
         # Giro proporcional al error, recortado a la velocidad maxima
@@ -239,11 +489,27 @@ class SeguirRuta(Node):
                 self.siguiente()
             return
 
+        if self.fase == 'lado':
+            self.hacerse_a_un_lado(cmd)
+            return
+
+        if self.fase == 'buscar':
+            self.buscar(cmd)
+            return
+
+        if self.fase == 'anclar':
+            self.anclar(cmd)  # sin obstaculo(): la maquina esta enfrente
+            return
+
         if self.fase == 'avanzar':
             # Salta los puntos ya alcanzados (incluye giros en el lugar)
             while (self.i < len(self.camino) - 1
                    and self.distancia(self.camino[self.i]) < self.tol_dist):
                 self.i += 1
+            # Ya paso el punto donde regreso: puede volver a rodear
+            if self.i > self.reingreso:
+                self.intentos = 0
+                self.atorado = False
             k = self.camino[self.i]
             if self.distancia(k) >= self.tol_dist:
                 x, y, theta = self.pose
@@ -263,7 +529,7 @@ class SeguirRuta(Node):
             self.fase = 'girar'  # llego al ultimo punto del tramo
 
         if self.fase == 'girar':
-            x, y, theta, codigo = self.ruta[self.camino[-1]]
+            x, y, theta, codigo, frente, izq, der = self.ruta[self.camino[-1]]
             error = self.angulo(theta - self.pose[2])
             if abs(error) > self.tol_ang:
                 self.girar(cmd, error)
@@ -271,17 +537,13 @@ class SeguirRuta(Node):
             if not codigo:
                 self.siguiente()
                 return
-            px, py, pth = self.pose
-            registrar_evento('LLEGADA', f'{codigo} x={px:.3f} y={py:.3f} '
-                             f'theta={pth:.3f}')
-            self.get_logger().info(f'Llegada a {codigo} x={px:.3f} '
-                                   f'y={py:.3f} theta={pth:.3f}')
-            self.fase = 'quieto'
-            if self.ronda:
-                self.fase = 'espera'
-                self.hasta = self.ahora() + self.espera
-            self.maquina = codigo
-            self.confirmado = False
+            # Maquina con lecturas de ToF grabadas: primero se ancla
+            if self.valido(frente) or (self.valido(izq)
+                                       and self.valido(der)):
+                self.fase = 'anclar'
+                self.ancla_desde = self.ahora()
+                return
+            self.llegada(codigo)
 
 
 def main(args=None):
@@ -292,6 +554,8 @@ def main(args=None):
     except (KeyboardInterrupt, ExternalShutdownException):
         pass  # Ctrl+C
     finally:
+        if node.ronda:
+            finalizar_ronda()  # no dejar la ronda abierta al apagar
         node.destroy_node()
         rclpy.try_shutdown()
 
