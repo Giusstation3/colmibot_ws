@@ -1,0 +1,57 @@
+"""Ronda completa en Gazebo: mundo planta.sdf, joystick, arbitro y modulos."""
+import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    mundo_share = get_package_share_directory('colmibot_mundo')
+    world = os.path.join(mundo_share, 'worlds', 'planta.sdf')
+    audio = os.path.join(mundo_share, 'audio')
+    return LaunchDescription([
+        # Primera ronda grabar (normal.wav), siguientes detectar
+        DeclareLaunchArgument('modo', default_value='grabar'),
+        # WAV de colmibot_mundo/audio que se usa en vez del microfono
+        DeclareLaunchArgument('audio', default_value='normal.wav'),
+        # Gazebo en la marca de inicio, sin el joystick que publica en /cmd_vel
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(get_package_share_directory('robot_description'),
+                             'launch', 'gazebo.launch.py')),
+            launch_arguments={'world': world,
+                              'x': '-4.0', 'y': '-2.4', 'z': '0.05',
+                              'yaw': '0.0', 'joystick': 'false'}.items()
+        ),
+        # Joystick -> /cmd_vel_manual
+        Node(package='joy', executable='joy_node', name='joy_node',
+             parameters=[{'deadzone': 0.05, 'autorepeat_rate': 20.0}]),
+        Node(package='joystick_teleop', executable='joy_robot_teleop',
+             name='joy_robot_teleop', output='screen',
+             parameters=[{'cmd_vel_topic': '/cmd_vel_manual',
+                          'scale_linear': 0.3,
+                          'scale_angular': 1.5}]),
+        # /cmd_vel_manual y /cmd_vel_auto -> /cmd_vel
+        Node(package='colmibot_puente', executable='arbitro',
+             name='arbitro', output='screen'),
+        Node(package='colmibot_puente', executable='seguir_ruta',
+             name='seguir_ruta', output='screen'),
+        # Lector, fotos y video web con la camara de Gazebo
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(get_package_share_directory('colmibot_camara'),
+                             'launch', 'simulacion.launch.py'))
+        ),
+        Node(package='colmibot_datos', executable='consulta_mantenimiento',
+             name='consulta_mantenimiento', output='screen'),
+        Node(package='colmibot_datos', executable='detector_sonido',
+             name='detector_sonido', output='screen',
+             parameters=[{'modo': LaunchConfiguration('modo'),
+                          'fuente': PathJoinSubstitution(
+                              [audio, LaunchConfiguration('audio')])}]),
+    ])

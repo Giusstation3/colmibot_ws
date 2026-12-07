@@ -15,8 +15,8 @@ class Arbitro(Node):
 
     def __init__(self):
         super().__init__('arbitro')
-        # Indices de botones sin confirmar: revisar con ros2 topic echo /joy
-        self.declare_parameter('boton_mando', 9)  # L1, se mantiene
+        # Indices del DualSense, revisados con ros2 topic echo /joy
+        self.declare_parameter('boton_mando', 4)  # L1, se mantiene
         self.declare_parameter('boton_paro', 1)  # circulo, alterna el paro
         self.declare_parameter('frecuencia', 20.0)  # Hz
         self.declare_parameter('tiempo_limite', 0.5)  # s sin mensajes

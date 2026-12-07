@@ -15,6 +15,14 @@
   <depend>std_msgs</depend>
   <depend>colmibot_datos</depend>
   <exec_depend>python3-serial</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>robot_description</exec_depend>
+  <exec_depend>colmibot_mundo</exec_depend>
+  <exec_depend>colmibot_camara</exec_depend>
+  <exec_depend>joy</exec_depend>
+  <exec_depend>joystick_teleop</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

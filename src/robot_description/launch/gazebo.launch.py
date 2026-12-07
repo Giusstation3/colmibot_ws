@@ -4,6 +4,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
                             IncludeLaunchDescription)
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
@@ -23,6 +24,8 @@ def generate_launch_description():
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('z', default_value='0.5'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
+        # false si otro launch levanta el joystick
+        DeclareLaunchArgument('joystick', default_value='true'),
         # Para que Gazebo encuentre las mallas package://robot_description/...
         AppendEnvironmentVariable(
             'GZ_SIM_RESOURCE_PATH', os.path.dirname(pkg_share)),
@@ -71,6 +74,7 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(get_package_share_directory('joystick_teleop'),
-                             'launch', 'joy_robot_teleop.launch.py'))
+                             'launch', 'joy_robot_teleop.launch.py')),
+            condition=IfCondition(LaunchConfiguration('joystick'))
         ),
     ])

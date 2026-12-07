@@ -2,8 +2,10 @@
 Graba la ruta de la ronda mientras el operador maneja el COLMIBOT.
 
 Guarda la pose de /odom cada cierta distancia o giro y marca el punto de
-cada maquina cuando llega /codigo_detectado. El resultado queda en
-<carpeta_datos>/rutas/<nombre>.csv con columnas x,y,theta,codigo.
+cada maquina cuando llega /codigo_detectado, junto con el rayo central
+de los 3 ToF en ese momento. El resultado queda en
+<carpeta_datos>/rutas/<nombre>.csv con columnas
+x,y,theta,codigo,frente,izq,der (las 3 ultimas vacias fuera de maquinas).
 """
 import math
 import os
@@ -13,6 +15,7 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 
 
@@ -35,13 +38,21 @@ class GrabarRuta(Node):
         os.makedirs(carpeta, exist_ok=True)
         self.archivo = os.path.join(carpeta, p('nombre').value + '.csv')
 
-        self.puntos = []  # [x, y, theta, codigo]
+        self.puntos = []  # [x, y, theta, codigo, frente, izq, der]
         self.pose = None  # ultima pose de /odom
         self.marca = None  # indice de la ultima maquina, si sigue cerca
+        self.frente = None  # rayo central del ToF frontal (m)
+        self.izquierda = None  # rayo central del ToF izquierdo (m)
+        self.derecha = None  # rayo central del ToF derecho (m)
 
         self.create_subscription(Odometry, '/odom', self.odom_cb, 10)
         self.create_subscription(String, '/codigo_detectado',
                                  self.codigo_cb, 10)
+        self.create_subscription(LaserScan, '/tof/frontal', self.tof_cb, 10)
+        self.create_subscription(LaserScan, '/tof/izquierdo',
+                                 self.tof_izq_cb, 10)
+        self.create_subscription(LaserScan, '/tof/derecho',
+                                 self.tof_der_cb, 10)
         self.guardar()
         self.get_logger().info(f'Ruta nueva (se sobrescribe): {self.archivo}')
 
@@ -67,8 +78,21 @@ class GrabarRuta(Node):
                     and giro <= self.angulo_min):
                 return
         x, y, theta = self.pose
-        self.puntos.append([x, y, theta, ''])
+        self.puntos.append([x, y, theta, '', None, None, None])
         self.guardar()
+
+    def tof_cb(self, msg):
+        # Solo el rayo central; -inf es demasiado cerca, inf no ve nada
+        if msg.ranges:
+            self.frente = msg.ranges[len(msg.ranges) // 2]
+
+    def tof_izq_cb(self, msg):
+        if msg.ranges:
+            self.izquierda = msg.ranges[len(msg.ranges) // 2]
+
+    def tof_der_cb(self, msg):
+        if msg.ranges:
+            self.derecha = msg.ranges[len(msg.ranges) // 2]
 
     def codigo_cb(self, msg):
         codigo = msg.data.strip()
@@ -86,12 +110,14 @@ class GrabarRuta(Node):
             while len(self.puntos) > i:
                 self.puntos.pop()
         x, y, theta = self.pose
-        self.puntos.append([x, y, theta, codigo])
+        self.puntos.append([x, y, theta, codigo, self.frente,
+                            self.izquierda, self.derecha])
         self.marca = len(self.puntos) - 1
         self.guardar()
         self.get_logger().info(
             f'Maquina {codigo} en x={x:.3f} y={y:.3f} theta={theta:.3f} '
-            f'-> {self.archivo}')
+            f'ToF frente={self.frente} izq={self.izquierda} '
+            f'der={self.derecha} -> {self.archivo}')
 
     def distancia(self, punto):
         return math.hypot(self.pose[0] - punto[0], self.pose[1] - punto[1])
@@ -99,9 +125,17 @@ class GrabarRuta(Node):
     def guardar(self):
         # Se reescribe completo para no perder nada con Ctrl+C
         with open(self.archivo, 'w', encoding='utf-8') as f:
-            f.write('x,y,theta,codigo\n')
-            for x, y, theta, codigo in self.puntos:
-                f.write(f'{x:.3f},{y:.3f},{theta:.4f},{codigo}\n')
+            f.write('x,y,theta,codigo,frente,izq,der\n')
+            for x, y, theta, codigo, frente, izq, der in self.puntos:
+                f.write(f'{x:.3f},{y:.3f},{theta:.4f},{codigo},'
+                        f'{self.lectura(frente)},{self.lectura(izq)},'
+                        f'{self.lectura(der)}\n')
+
+    def lectura(self, valor):
+        # Vacio si no hay dato; inf y -inf se escriben tal cual
+        if valor is None:
+            return ''
+        return f'{valor:.3f}'
 
 
 def main(args=None):
