@@ -15,6 +15,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
+from colmibot_datos.apagado import instalar_ctrl_c
 from colmibot_datos.maquinas import cargar_maquinas
 
 
@@ -66,6 +67,7 @@ class LectorCodigos(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     nodo = LectorCodigos()
     try:

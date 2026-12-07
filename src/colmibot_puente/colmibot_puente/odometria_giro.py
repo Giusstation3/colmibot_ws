@@ -7,6 +7,7 @@ sobre el rumbo del giroscopio. Publica /odom_giro con el formato de /odom.
 """
 import math
 
+from colmibot_datos.apagado import en_cierre, instalar_ctrl_c
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -83,6 +84,7 @@ class OdometriaGiro(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     node = OdometriaGiro()
     try:
@@ -90,7 +92,7 @@ def main(args=None):
     except (KeyboardInterrupt, ExternalShutdownException):
         pass  # Ctrl+C
     except RuntimeError:
-        if rclpy.ok():
+        if rclpy.ok() and not en_cierre():
             raise  # error de verdad, no el cierre de rclpy
     finally:
         node.destroy_node()

@@ -20,6 +20,7 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import String
 
+from colmibot_datos.apagado import instalar_ctrl_c
 from colmibot_datos.mantenimiento import consultar, registrar
 from colmibot_datos.registro import carpeta_datos, registrar_evento
 
@@ -118,6 +119,7 @@ class ConsultaMantenimiento(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     nodo = ConsultaMantenimiento()
     try:
