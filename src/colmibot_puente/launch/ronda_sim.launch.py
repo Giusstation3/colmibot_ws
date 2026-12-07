@@ -61,5 +61,7 @@ def generate_launch_description():
              name='detector_sonido', output='screen',
              parameters=[{'modo': LaunchConfiguration('modo'),
                           'fuente': PathJoinSubstitution(
-                              [audio, LaunchConfiguration('audio')])}]),
+                              [audio, LaunchConfiguration('audio')]),
+                          # Al detectar, cada maquina usa su anormal_<MAQUINA>.wav
+                          'carpeta_audio': audio}]),
     ])
