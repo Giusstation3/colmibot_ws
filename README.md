@@ -417,6 +417,8 @@ ros2 run colmibot_datos detector_sonido --ros-args -p modo:=grabar -p fuente:=$A
 ros2 run colmibot_datos detector_sonido --ros-args -p modo:=detectar -p fuente:=$AUDIO/normal.wav -p carpeta_audio:=$AUDIO
 ~~~
 
+En la ronda completa (`ronda_sim.launch.py`) el launch pasa `modo` (por defecto `grabar`), `fuente` (el WAV del argumento `audio`, `normal.wav`) y `carpeta_audio` (la carpeta de audios de `colmibot_mundo`). La primera ronda va con `modo:=grabar` y guarda las líneas base en `COLMIBOT_DATOS`; la siguiente, con el mismo `COLMIBOT_DATOS`, va con `modo:=detectar` y cada máquina usa su `anormal_<MAQUINA>.wav`. En `ronda_real.launch.py` solo se pasa `modo`: el audio sale del micrófono.
+
 Prueba en Gazebo (5 de diciembre de 2026, robot colocado frente a cada máquina): las tres líneas base se grabaron con `normal.wav` y al detectar salió una alerta por máquina con puntajes distintos: M-01 12.9 (2000-4000 Hz), M-02 9.0 (500-1000 Hz) y M-03 10.0 (4000-8000 Hz). Un audio normal no dio alertas en una prueba aparte fuera de ROS. Los audios son archivos y no prueban el micrófono real.
 
 ~~~bash
