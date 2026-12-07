@@ -8,6 +8,7 @@ cada maquina. Publica la velocidad en /cmd_vel_auto para el arbitro.
 import math
 import os
 
+from colmibot_datos.apagado import instalar_ctrl_c
 from colmibot_datos.registro import (carpeta_datos, finalizar_ronda,
                                      iniciar_ronda, registrar_evento)
 from geometry_msgs.msg import Twist
@@ -558,6 +559,7 @@ class SeguirRuta(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     node = SeguirRuta()
     try:

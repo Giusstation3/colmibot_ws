@@ -2,6 +2,7 @@
 
 Se usa en lugar de v4l2_camera, que se cerraba con la C920 en la maquina virtual.
 """
+from colmibot_datos.apagado import instalar_ctrl_c
 import cv2
 import rclpy
 from cv_bridge import CvBridge
@@ -51,6 +52,7 @@ class CamaraOpenCV(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     nodo = CamaraOpenCV()
     try:

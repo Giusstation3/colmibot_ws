@@ -15,6 +15,7 @@ import os
 import time
 
 from colmibot_camara.fotos_ronda import ronda_activa
+from colmibot_datos.apagado import instalar_ctrl_c
 from colmibot_datos.registro import registrar_evento
 import cv2
 from cv_bridge import CvBridge
@@ -117,6 +118,7 @@ class ClipsRonda(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     nodo = ClipsRonda()
     try:

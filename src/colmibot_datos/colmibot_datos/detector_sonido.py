@@ -24,6 +24,7 @@ import os
 import queue
 import time
 
+from colmibot_datos.apagado import instalar_ctrl_c
 import numpy as np
 import rclpy
 from rclpy.node import Node
@@ -246,6 +247,7 @@ class DetectorSonido(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     try:
         nodo = DetectorSonido()

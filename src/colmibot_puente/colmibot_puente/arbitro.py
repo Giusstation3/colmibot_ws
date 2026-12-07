@@ -4,6 +4,7 @@ Arbitro de velocidades del COLMIBOT (control manual con prioridad).
 Elige entre /cmd_vel_manual (teleop) y /cmd_vel_auto (navegacion) segun
 el boton de mando del control y publica el resultado en /cmd_vel.
 """
+from colmibot_datos.apagado import instalar_ctrl_c
 from geometry_msgs.msg import Twist
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -99,6 +100,7 @@ class Arbitro(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     node = Arbitro()
     try:
