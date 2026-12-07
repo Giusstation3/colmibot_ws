@@ -54,8 +54,26 @@ def carpeta_ronda():
     return _crear_carpeta_ronda()
 
 
+def _archivo_silencio():
+    return os.path.join(carpeta_datos(), 'ronda_terminada.txt')
+
+
+def en_silencio():
+    """Dice si la ronda ya termino y no llego otra orden."""
+    return os.path.exists(_archivo_silencio())
+
+
+def reanudar_registros():
+    """Quita el silencio: los nodos vuelven a atender los codigos."""
+    try:
+        os.remove(_archivo_silencio())
+    except FileNotFoundError:
+        pass
+
+
 def iniciar_ronda():
     """Crea la carpeta de una ronda nueva y registra INICIO_RONDA."""
+    reanudar_registros()
     carpeta = _crear_carpeta_ronda()
     registrar_evento('INICIO_RONDA', carpeta)
     return carpeta
@@ -68,6 +86,9 @@ def finalizar_ronda():
         os.remove(_archivo_ronda())
     except FileNotFoundError:
         pass
+    # Hasta la siguiente orden, detector_sonido y consulta_mantenimiento
+    # no atienden codigos (el robot sigue frente a la ultima maquina)
+    open(_archivo_silencio(), 'w', encoding='utf-8').close()
 
 
 def guardar_foto(imagen, maquina):
