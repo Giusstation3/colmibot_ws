@@ -109,7 +109,10 @@ class SeguirRuta(Node):
         self.reingreso = -1  # punto donde regreso a la ruta
 
         self.pub = self.create_publisher(Twist, '/cmd_vel_auto', 10)
-        self.create_subscription(Odometry, '/odom', self.odom_cb, 10)
+        self.declare_parameter('topico_odom', '/odom')
+        self.create_subscription(
+            Odometry, self.get_parameter('topico_odom').value,
+            self.odom_cb, 10)
         self.create_subscription(String, '/maquina_objetivo',
                                  self.orden_cb, 10)
         self.create_subscription(String, '/codigo_detectado',
@@ -441,9 +444,14 @@ class SeguirRuta(Node):
             usados = usados + ' frente'
         if not usados:
             return  # los ToF no ven la maquina: espera hasta el limite
-        # c. Correccion: la pose cruda actual corresponde a la grabada
+        # c. Correccion: la pose cruda actual corresponde a la grabada.
+        # El angulo solo se corrige si las dos diagonales vieron la
+        # maquina; si no, se deja el que ya habia
         ox, oy, oth = self.crudo
-        dth = self.angulo(theta - oth)
+        if 'lados' in usados:
+            dth = self.angulo(theta - oth)
+        else:
+            dth = self.corr[2]
         c = math.cos(dth)
         s = math.sin(dth)
         self.corr = (x - (c * ox - s * oy), y - (s * ox + c * oy), dth)
