@@ -31,8 +31,10 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
         │   ├── worlds/planta.sdf          # mundo generado por generar_mundo.py
         │   └── generar_mundo.py, generar_audio.py
         ├── colmibot_puente/               # puente con la ESP32 y ruta (Giuseppe)
-        │   ├── colmibot_puente/           # puente_esp32, arbitro, grabar_ruta, seguir_ruta
-        │   └── esp32_puente/              # firmware esp32_puente.ino
+        │   ├── colmibot_puente/           # puente_esp32, arbitro, grabar_ruta, seguir_ruta, odometria_giro
+        │   ├── launch/                    # ronda_sim y ronda_real (.launch.py)
+        │   ├── esp32_puente/              # firmware esp32_puente.ino
+        │   └── README.md                  # nodos, ronda en simulación y pendientes
         ├── joystick_teleop/               # control con joystick
         │   ├── joystick_teleop/
         │   │   ├── joy_turtle_teleop.py   # control de Turtlesim
@@ -341,7 +343,9 @@ Los tipos se escriben en mayúsculas:
 | `MANTENIMIENTO` | `consulta_mantenimiento` (R7) | Una vez por visita: la consulta y la fecha que trae el código |
 | `SONIDO_ANORMAL` | `detector_sonido` (R4) | Cuando una ventana de audio se aleja de la línea base |
 | `LLEGADA` y `CODIGO_CONFIRMADO` | `seguir_ruta` | Al llegar a una máquina y al leer su código ahí |
-| `CHOQUE` (R2) | Aún no lo registra ningún nodo de `main`; solo aparece en el ejemplo | — |
+| `CHOQUE` | `seguir_ruta` (R2) | Cuando la aceleración se aleja de la gravedad más de `umbral_choque`; termina la ronda |
+| `OBSTACULO`, `RODEAR` y `OBSTACULO_ATORADO` | `seguir_ruta` (R2) | Al detenerse por un obstáculo, al rodearlo y al no poder pasar |
+| `ANCLAJE` y `ANCLAJE_FALLIDO` | `seguir_ruta` | Al corregir la odometría frente a una máquina o al rendirse a los 15 s |
 
 Para ver un ejemplo con tres líneas:
 
