@@ -30,6 +30,7 @@ setup(
         'console_scripts': [
             'lector_codigos = colmibot_camara.lector_codigos:main',
             'fotos_ronda = colmibot_camara.fotos_ronda:main',
+            'clips_ronda = colmibot_camara.clips_ronda:main',
             'imagen_prueba = colmibot_camara.imagen_prueba:main',
             'camara_opencv = colmibot_camara.camara_opencv:main',
         ],

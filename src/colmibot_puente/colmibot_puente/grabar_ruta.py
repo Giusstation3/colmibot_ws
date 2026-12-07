@@ -45,7 +45,10 @@ class GrabarRuta(Node):
         self.izquierda = None  # rayo central del ToF izquierdo (m)
         self.derecha = None  # rayo central del ToF derecho (m)
 
-        self.create_subscription(Odometry, '/odom', self.odom_cb, 10)
+        self.declare_parameter('topico_odom', '/odom')
+        self.create_subscription(
+            Odometry, self.get_parameter('topico_odom').value,
+            self.odom_cb, 10)
         self.create_subscription(String, '/codigo_detectado',
                                  self.codigo_cb, 10)
         self.create_subscription(LaserScan, '/tof/frontal', self.tof_cb, 10)

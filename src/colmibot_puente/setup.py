@@ -30,6 +30,7 @@ setup(
             'arbitro = colmibot_puente.arbitro:main',
             'grabar_ruta = colmibot_puente.grabar_ruta:main',
             'seguir_ruta = colmibot_puente.seguir_ruta:main',
+            'odometria_giro = colmibot_puente.odometria_giro:main',
         ],
     },
 )

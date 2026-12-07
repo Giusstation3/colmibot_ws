@@ -20,8 +20,10 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import String
 
+from colmibot_datos.apagado import instalar_ctrl_c
 from colmibot_datos.mantenimiento import consultar, registrar
-from colmibot_datos.registro import carpeta_datos, registrar_evento
+from colmibot_datos.registro import (carpeta_datos, en_silencio,
+                                     registrar_evento)
 
 
 def separar(texto):
@@ -88,11 +90,21 @@ class ConsultaMantenimiento(Node):
         registrar_evento('MANTENIMIENTO', mensaje)
 
     def codigo_cb(self, msg):
+        if en_silencio():
+            self.get_logger().info(
+                'Ronda terminada: no atiende codigos hasta la '
+                'siguiente orden', throttle_duration_sec=30.0)
+            return
         maquina = msg.data.strip().upper()
         if maquina:
             self._ver(maquina)
 
     def completo_cb(self, msg):
+        if en_silencio():
+            self.get_logger().info(
+                'Ronda terminada: no atiende codigos hasta la '
+                'siguiente orden', throttle_duration_sec=30.0)
+            return
         texto = msg.data.strip().upper()
         if not texto:
             return
@@ -118,6 +130,7 @@ class ConsultaMantenimiento(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     nodo = ConsultaMantenimiento()
     try:

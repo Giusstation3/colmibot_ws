@@ -8,8 +8,10 @@ cada maquina. Publica la velocidad en /cmd_vel_auto para el arbitro.
 import math
 import os
 
+from colmibot_datos.apagado import instalar_ctrl_c
 from colmibot_datos.registro import (carpeta_datos, finalizar_ronda,
-                                     iniciar_ronda, registrar_evento)
+                                     iniciar_ronda, reanudar_registros,
+                                     registrar_evento)
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 import rclpy
@@ -23,6 +25,7 @@ class SeguirRuta(Node):
 
     def __init__(self):
         super().__init__('seguir_ruta')
+        reanudar_registros()  # sesion nueva: sin silencio viejo
         # Valores por defecto sin confirmar: ajustar en pruebas
         self.declare_parameter('nombre', 'ronda')
         self.declare_parameter('frecuencia', 20.0)  # Hz
@@ -109,11 +112,16 @@ class SeguirRuta(Node):
         self.reingreso = -1  # punto donde regreso a la ruta
 
         self.pub = self.create_publisher(Twist, '/cmd_vel_auto', 10)
-        self.create_subscription(Odometry, '/odom', self.odom_cb, 10)
+        self.declare_parameter('topico_odom', '/odom')
+        self.create_subscription(
+            Odometry, self.get_parameter('topico_odom').value,
+            self.odom_cb, 10)
         self.create_subscription(String, '/maquina_objetivo',
                                  self.orden_cb, 10)
         self.create_subscription(String, '/codigo_detectado',
                                  self.codigo_cb, 10)
+        # Aviso de llegada (codigo de la maquina), para las fotos
+        self.pub_llegada = self.create_publisher(String, '/llegada', 10)
         self.create_subscription(LaserScan, '/tof/frontal', self.tof_cb, 10)
         self.create_subscription(LaserScan, '/tof/izquierdo',
                                  self.tof_izq_cb, 10)
@@ -349,6 +357,7 @@ class SeguirRuta(Node):
             self.get_logger().info('Ronda interrumpida por orden nueva')
             finalizar_ronda()
             self.ronda = False
+        reanudar_registros()  # orden nueva: los nodos vuelven a atender
         self.ruta = ruta
 
         # Posicion actual en la ruta: el punto mas cercano
@@ -441,9 +450,14 @@ class SeguirRuta(Node):
             usados = usados + ' frente'
         if not usados:
             return  # los ToF no ven la maquina: espera hasta el limite
-        # c. Correccion: la pose cruda actual corresponde a la grabada
+        # c. Correccion: la pose cruda actual corresponde a la grabada.
+        # El angulo solo se corrige si las dos diagonales vieron la
+        # maquina; si no, se deja el que ya habia
         ox, oy, oth = self.crudo
-        dth = self.angulo(theta - oth)
+        if 'lados' in usados:
+            dth = self.angulo(theta - oth)
+        else:
+            dth = self.corr[2]
         c = math.cos(dth)
         s = math.sin(dth)
         self.corr = (x - (c * ox - s * oy), y - (s * ox + c * oy), dth)
@@ -465,6 +479,7 @@ class SeguirRuta(Node):
                          f'theta={pth:.3f}')
         self.get_logger().info(f'Llegada a {codigo} x={px:.3f} '
                                f'y={py:.3f} theta={pth:.3f}')
+        self.pub_llegada.publish(String(data=codigo))
         self.fase = 'quieto'
         if self.ronda:
             self.fase = 'espera'
@@ -547,6 +562,7 @@ class SeguirRuta(Node):
 
 
 def main(args=None):
+    instalar_ctrl_c()
     rclpy.init(args=args)
     node = SeguirRuta()
     try:

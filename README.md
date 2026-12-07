@@ -19,11 +19,22 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
     │   └── datos_fisicos.csv              # masas, centros de masa e inercias medidos en SolidWorks
     └── src/
         ├── colmibot_camara/               # cámara: códigos, fotos y video web (Axalli)
-        │   ├── colmibot_camara/           # lector_codigos.py, fotos_ronda.py, imagen_prueba.py
-        │   └── launch/                    # camara.launch.py, prueba_sin_camara.launch.py
+        │   ├── colmibot_camara/           # camara_opencv, lector_codigos, fotos_ronda, imagen_prueba
+        │   └── launch/                    # camara, prueba_sin_camara y simulacion (.launch.py)
         ├── colmibot_datos/                # datos, registros y audio (JuanPa)
-        │   ├── colmibot_datos/            # maquinas, registro, mantenimiento, generador, sonido
+        │   ├── colmibot_datos/            # maquinas, registro, mantenimiento, consulta_mantenimiento,
+        │   │                              # generador, sonido, detector_sonido
         │   └── datos/maquinas.csv
+        ├── colmibot_mundo/                # mundo de Gazebo y audios de prueba (JuanPa)
+        │   ├── audio/                     # normal, anormal, anormal_M-01..03 y ambiente (.wav), base_sim.json
+        │   ├── textures/                  # códigos de barras de los paneles (M-01, M-02, M-03)
+        │   ├── worlds/planta.sdf          # mundo generado por generar_mundo.py
+        │   └── generar_mundo.py, generar_audio.py
+        ├── colmibot_puente/               # puente con la ESP32 y ruta (Giuseppe)
+        │   ├── colmibot_puente/           # puente_esp32, arbitro, grabar_ruta, seguir_ruta, odometria_giro
+        │   ├── launch/                    # ronda_sim y ronda_real (.launch.py)
+        │   ├── esp32_puente/              # firmware esp32_puente.ino
+        │   └── README.md                  # nodos, ronda en simulación y pendientes
         ├── joystick_teleop/               # control con joystick
         │   ├── joystick_teleop/
         │   │   ├── joy_turtle_teleop.py   # control de Turtlesim
@@ -65,8 +76,11 @@ Módulos del sistema de rondas de inspección autónomas de COLMIBOT. Cada integ
 |---|---|---|---|
 | `/codigo_detectado` | `std_msgs/String`, solo el código (por ejemplo `"M-03"`) | `lector_codigos` (Axalli) | Navegación (Giuseppe) y `fotos_ronda` (Axalli) |
 | `/codigo_completo` | `std_msgs/String`, texto completo del código (por ejemplo `"M-03\|20261130"`) | `lector_codigos` (Axalli) | `consulta_mantenimiento` (JuanPa) |
-| `/maquina_objetivo` | `std_msgs/String` | Comando del técnico | Navegación (Giuseppe) |
-| `/alerta_sonido` | `std_msgs/String` | `detector_sonido` (JuanPa) | — |
+| `/maquina_objetivo` | `std_msgs/String`, un código de máquina o `RONDA` | Comando del técnico | `seguir_ruta` (Giuseppe) |
+| `/alerta_sonido` | `std_msgs/String`, descripción del sonido anormal | `detector_sonido` (JuanPa) | — |
+| `/image_raw` | `sensor_msgs/Image` | `camara_opencv` o la cámara de Gazebo | `lector_codigos` y `fotos_ronda` (Axalli) |
+| `/cmd_vel_manual` y `/cmd_vel_auto` | `geometry_msgs/Twist` | Joystick y `seguir_ruta` | `arbitro` (Giuseppe), que publica `/cmd_vel` |
+| `/odom` | `nav_msgs/Odometry` | `puente_esp32` o Gazebo | `grabar_ruta` y `seguir_ruta` (Giuseppe) |
 | `datos/maquinas.csv` | CSV `codigo,nombre,ubicacion` | JuanPa | Todos |
 | `registrar_evento(tipo, detalle)` | Función de Python | JuanPa | Giuseppe, JuanPa y Axalli |
 | `guardar_foto(imagen, maquina)` | Función de Python | JuanPa | Axalli |
@@ -86,6 +100,7 @@ ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 | `camara_opencv` (nodo `camara`) | — | Lee la cámara con OpenCV y publica cada imagen en `/image_raw` (`sensor_msgs/Image`) |
 | `lector_codigos` | R5 | Se suscribe a `/image_raw`, busca códigos Code 128 con `pyzbar` y publica la máquina en `/codigo_detectado`; si el código trae fecha (`M-01\|20261130`), publica además el texto completo en `/codigo_completo`. Ignora códigos que no estén en `maquinas.csv` y no repite el mismo código antes de 2 s |
 | `fotos_ronda` | R3 | Cuando llega un código a `/codigo_detectado` durante una ronda activa (`iniciar_ronda()` ... `finalizar_ronda()`), guarda la imagen más reciente con `guardar_foto(imagen, maquina)` y registra el evento `FOTO` con `registrar_evento`. Toma una sola foto por máquina en cada ronda y no toma fotos fuera de una ronda |
+| `clips_ronda` | R6 | Cuando llega una máquina a `/llegada` durante una ronda activa, graba `duracion_s` segundos (10 por defecto) de `/image_raw` y guarda `AAAA-MM-DD_HH-MM-SS_MAQUINA.mp4` en la carpeta de la ronda, junto a las fotos; registra el evento `CLIP` |
 | `web_video_server` (paquete `web_video_server`) | R6 | Sirve el video de `/image_raw` en una página web, en el puerto 8080 |
 | `imagen_prueba` | Pruebas | Publica una imagen de archivo en `/image_raw`, para probar el sistema sin cámara |
 
@@ -93,6 +108,7 @@ ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 
     Cámara → camara_opencv → /image_raw ─┬→ lector_codigos → /codigo_detectado ("M-03")
                                          ├→ fotos_ronda → guardar_foto() + registrar_evento('FOTO')
+                                         ├→ clips_ronda (con /llegada) → clip .mp4 + registrar_evento('CLIP')
                                          └→ web_video_server → http://<IP>:8080/stream?topic=/image_raw
 
 #### Dependencias
@@ -173,7 +189,13 @@ gz service -s /world/planta/set_pose --reqtype gz.msgs.Pose --reptype gz.msgs.Bo
 | M-02 | (2.5, -3.0), mira al norte | (2.5, -2.4) | (-0.7071, 0.7071), mira al sur |
 | M-03 | (2.5, 3.0), mira al sur | (2.5, 2.4) | (0.7071, 0.7071), mira al norte |
 
+#### Video al llegar (R6)
+
+La ruta del video en las rondas es el clip al llegar: `seguir_ruta` publica la máquina en `/llegada` y `clips_ronda` graba `duracion_s` segundos (10, lo que el robot espera en cada máquina) en la carpeta de la ronda, como `AAAA-MM-DD_HH-MM-SS_MAQUINA.mp4`, y registra el evento `CLIP`. Los cuadros por segundo del archivo se calculan con las imágenes que llegaron, así que el clip dura lo que la espera aunque la simulación vaya lenta. Solo graba con una ronda activa y un clip a la vez. El del último punto puede registrarse justo después de `FIN_RONDA`.
+
 #### Video en vivo (R6)
+
+Es solo para ver la cámara mientras se prueba; no guarda nada.
 
 En la misma computadora: `http://localhost:8080/stream?topic=/image_raw`. Desde otra computadora de la misma red: `http://<IP del robot>:8080/stream?topic=/image_raw` (la IP se ve con `hostname -I`).
 
@@ -196,6 +218,9 @@ tail -5 ~/colmibot_datos/eventos.log
 | `fotos_ronda` | `solo_durante_ronda` | `true` | Solo toma fotos mientras hay una ronda activa |
 | `fotos_ronda` | `una_por_maquina` | `true` | Una sola foto por máquina en cada ronda |
 | `fotos_ronda` | `intervalo_misma_maquina` | `10.0` | Segundos mínimos entre dos fotos de la misma máquina (si `una_por_maquina` es `false`) |
+| `clips_ronda` | `topico_imagen` / `topico_llegada` | `/image_raw` / `/llegada` | Tópicos de entrada |
+| `clips_ronda` | `duracion_s` | `10.0` | Segundos que dura cada clip |
+| `clips_ronda` | `max_cuadros` | `600` | Tope de cuadros en memoria por clip |
 | `imagen_prueba` | `ruta` / `frecuencia` | `~/colmibot_datos/codigos/M-01.png` / `5.0` | Imagen publicada y veces por segundo |
 | `camara` (`camara_opencv`) | `dispositivo` | `/dev/video0` | Cámara a usar |
 | `camara` (`camara_opencv`) | `ancho` / `alto` / `fps` | `640` / `480` / `15.0` | Resolución e imágenes por segundo |
@@ -308,7 +333,19 @@ Agrega una línea a `eventos.log` con este formato:
 2026-11-18 13:05:22 | CHOQUE | Golpe frontal a 0.3 m/s
 ~~~
 
-Los tipos se escriben en mayúsculas. Los que se usan hasta ahora: `CHOQUE` (R2), `SONIDO_ANORMAL` (R4), `INICIO_RONDA`, `FIN_RONDA` y `FOTO` (R3).
+Los tipos se escriben en mayúsculas:
+
+| Tipo | Lo registra | Cuándo |
+|---|---|---|
+| `INICIO_RONDA` y `FIN_RONDA` | `iniciar_ronda()` y `finalizar_ronda()` | Al empezar y terminar una ronda |
+| `FOTO` | `fotos_ronda` (R3) | Al guardar la foto de una máquina |
+| `CLIP` | `clips_ronda` (R6) | Al guardar el clip de video de una máquina (unos 10 s después de `LLEGADA`) |
+| `MANTENIMIENTO` | `consulta_mantenimiento` (R7) | Una vez por visita: la consulta y la fecha que trae el código |
+| `SONIDO_ANORMAL` | `detector_sonido` (R4) | Cuando una ventana de audio se aleja de la línea base |
+| `LLEGADA` y `CODIGO_CONFIRMADO` | `seguir_ruta` | Al llegar a una máquina y al leer su código ahí |
+| `CHOQUE` | `seguir_ruta` (R2) | Cuando la aceleración se aleja de la gravedad más de `umbral_choque`; termina la ronda |
+| `OBSTACULO`, `RODEAR` y `OBSTACULO_ATORADO` | `seguir_ruta` (R2) | Al detenerse por un obstáculo, al rodearlo y al no poder pasar |
+| `ANCLAJE` y `ANCLAJE_FALLIDO` | `seguir_ruta` | Al corregir la odometría frente a una máquina o al rendirse a los 15 s |
 
 Para ver un ejemplo con tres líneas:
 
@@ -375,6 +412,18 @@ Prueba en Gazebo (5 de diciembre de 2026, ronda con `seguir_ruta` hasta M-01): l
 #### Detección de sonidos anormales (R4)
 
 Línea base por máquina: en el primer recorrido se corre `detector_sonido` con `modo:=grabar` y en las rondas siguientes con `modo:=detectar`. Al llegar un código en `/codigo_detectado`, escucha 10 s (`duracion_s`) y usa `lineas_base/<maquina>.json`. En estos modos solo escucha en los puntos de control. Sin `modo` funciona con una sola línea base.
+
+Audio de simulación por máquina: `generar_audio.py` (en `colmibot_mundo`) crea `anormal_M-01.wav` (pitido de 2 kHz), `anormal_M-02.wav` (golpe suave) y `anormal_M-03.wav` (chirrido de 6 kHz), todos dentro de los primeros 10 s, que es lo que se escucha en cada máquina. Con `carpeta_audio` y `modo:=detectar`, cada máquina usa su archivo `anormal_<MAQUINA>.wav` y, si no existe, el de `fuente`. La línea base se graba con `normal.wav`.
+
+~~~bash
+AUDIO=$(ros2 pkg prefix colmibot_mundo)/share/colmibot_mundo/audio
+ros2 run colmibot_datos detector_sonido --ros-args -p modo:=grabar -p fuente:=$AUDIO/normal.wav
+ros2 run colmibot_datos detector_sonido --ros-args -p modo:=detectar -p fuente:=$AUDIO/normal.wav -p carpeta_audio:=$AUDIO
+~~~
+
+En la ronda completa (`ronda_sim.launch.py`) el launch pasa `modo` (por defecto `grabar`), `fuente` (el WAV del argumento `audio`, `normal.wav`) y `carpeta_audio` (la carpeta de audios de `colmibot_mundo`). La primera ronda va con `modo:=grabar` y guarda las líneas base en `COLMIBOT_DATOS`; la siguiente, con el mismo `COLMIBOT_DATOS`, va con `modo:=detectar` y cada máquina usa su `anormal_<MAQUINA>.wav`. En `ronda_real.launch.py` solo se pasa `modo`: el audio sale del micrófono.
+
+Prueba en Gazebo (5 de diciembre de 2026, robot colocado frente a cada máquina): las tres líneas base se grabaron con `normal.wav` y al detectar salió una alerta por máquina con puntajes distintos: M-01 12.9 (2000-4000 Hz), M-02 9.0 (500-1000 Hz) y M-03 10.0 (4000-8000 Hz). Un audio normal no dio alertas en una prueba aparte fuera de ROS. Los audios son archivos y no prueban el micrófono real.
 
 ~~~bash
 ros2 run colmibot_datos detector_sonido --ros-args -p modo:=grabar
