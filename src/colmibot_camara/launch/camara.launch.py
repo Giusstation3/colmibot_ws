@@ -23,6 +23,8 @@ def generate_launch_description():
              name='fotos_ronda', output='screen',
              parameters=[{
                  'topico_codigo': LaunchConfiguration('topico_foto')}]),
+        Node(package='colmibot_camara', executable='clips_ronda',
+             name='clips_ronda', output='screen'),
         Node(package='web_video_server', executable='web_video_server',
              name='web_video_server', output='screen',
              parameters=[{'port': 8080}]),
