@@ -51,7 +51,9 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(get_package_share_directory('colmibot_camara'),
-                             'launch', 'simulacion.launch.py'))
+                             'launch', 'simulacion.launch.py')),
+            # La foto se toma al llegar a la maquina
+            launch_arguments={'topico_foto': '/llegada'}.items()
         ),
         Node(package='colmibot_datos', executable='consulta_mantenimiento',
              name='consulta_mantenimiento', output='screen'),
