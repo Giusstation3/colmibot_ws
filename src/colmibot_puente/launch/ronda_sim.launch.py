@@ -19,6 +19,8 @@ def generate_launch_description():
         DeclareLaunchArgument('modo', default_value='grabar'),
         # WAV de colmibot_mundo/audio que se usa en vez del microfono
         DeclareLaunchArgument('audio', default_value='normal.wav'),
+        # Odometria de seguir_ruta: /odom_giro (giroscopio) o /odom (ruedas)
+        DeclareLaunchArgument('odom', default_value='/odom_giro'),
         # Gazebo en la marca de inicio, sin el joystick que publica en /cmd_vel
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -39,8 +41,12 @@ def generate_launch_description():
         # /cmd_vel_manual y /cmd_vel_auto -> /cmd_vel
         Node(package='colmibot_puente', executable='arbitro',
              name='arbitro', output='screen'),
+        # /odom_giro: rumbo del giroscopio, distancia de las ruedas
+        Node(package='colmibot_puente', executable='odometria_giro',
+             name='odometria_giro', output='screen'),
         Node(package='colmibot_puente', executable='seguir_ruta',
-             name='seguir_ruta', output='screen'),
+             name='seguir_ruta', output='screen',
+             parameters=[{'topico_odom': LaunchConfiguration('odom')}]),
         # Lector, fotos y video web con la camara de Gazebo
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
