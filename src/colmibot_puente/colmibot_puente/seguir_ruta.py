@@ -117,6 +117,8 @@ class SeguirRuta(Node):
                                  self.orden_cb, 10)
         self.create_subscription(String, '/codigo_detectado',
                                  self.codigo_cb, 10)
+        # Aviso de llegada (codigo de la maquina), para las fotos
+        self.pub_llegada = self.create_publisher(String, '/llegada', 10)
         self.create_subscription(LaserScan, '/tof/frontal', self.tof_cb, 10)
         self.create_subscription(LaserScan, '/tof/izquierdo',
                                  self.tof_izq_cb, 10)
@@ -473,6 +475,7 @@ class SeguirRuta(Node):
                          f'theta={pth:.3f}')
         self.get_logger().info(f'Llegada a {codigo} x={px:.3f} '
                                f'y={py:.3f} theta={pth:.3f}')
+        self.pub_llegada.publish(String(data=codigo))
         self.fase = 'quieto'
         if self.ronda:
             self.fase = 'espera'
