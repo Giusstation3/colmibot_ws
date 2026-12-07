@@ -98,6 +98,7 @@ ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 | `camara_opencv` (nodo `camara`) | — | Lee la cámara con OpenCV y publica cada imagen en `/image_raw` (`sensor_msgs/Image`) |
 | `lector_codigos` | R5 | Se suscribe a `/image_raw`, busca códigos Code 128 con `pyzbar` y publica la máquina en `/codigo_detectado`; si el código trae fecha (`M-01\|20261130`), publica además el texto completo en `/codigo_completo`. Ignora códigos que no estén en `maquinas.csv` y no repite el mismo código antes de 2 s |
 | `fotos_ronda` | R3 | Cuando llega un código a `/codigo_detectado` durante una ronda activa (`iniciar_ronda()` ... `finalizar_ronda()`), guarda la imagen más reciente con `guardar_foto(imagen, maquina)` y registra el evento `FOTO` con `registrar_evento`. Toma una sola foto por máquina en cada ronda y no toma fotos fuera de una ronda |
+| `clips_ronda` | R6 | Cuando llega una máquina a `/llegada` durante una ronda activa, graba `duracion_s` segundos (10 por defecto) de `/image_raw` y guarda `AAAA-MM-DD_HH-MM-SS_MAQUINA.mp4` en la carpeta de la ronda, junto a las fotos; registra el evento `CLIP` |
 | `web_video_server` (paquete `web_video_server`) | R6 | Sirve el video de `/image_raw` en una página web, en el puerto 8080 |
 | `imagen_prueba` | Pruebas | Publica una imagen de archivo en `/image_raw`, para probar el sistema sin cámara |
 
@@ -105,6 +106,7 @@ ros2 topic pub /maquina_objetivo std_msgs/msg/String "data: 'M-03'"
 
     Cámara → camara_opencv → /image_raw ─┬→ lector_codigos → /codigo_detectado ("M-03")
                                          ├→ fotos_ronda → guardar_foto() + registrar_evento('FOTO')
+                                         ├→ clips_ronda (con /llegada) → clip .mp4 + registrar_evento('CLIP')
                                          └→ web_video_server → http://<IP>:8080/stream?topic=/image_raw
 
 #### Dependencias
@@ -185,7 +187,13 @@ gz service -s /world/planta/set_pose --reqtype gz.msgs.Pose --reptype gz.msgs.Bo
 | M-02 | (2.5, -3.0), mira al norte | (2.5, -2.4) | (-0.7071, 0.7071), mira al sur |
 | M-03 | (2.5, 3.0), mira al sur | (2.5, 2.4) | (0.7071, 0.7071), mira al norte |
 
+#### Video al llegar (R6)
+
+La ruta del video en las rondas es el clip al llegar: `seguir_ruta` publica la máquina en `/llegada` y `clips_ronda` graba `duracion_s` segundos (10, lo que el robot espera en cada máquina) en la carpeta de la ronda, como `AAAA-MM-DD_HH-MM-SS_MAQUINA.mp4`, y registra el evento `CLIP`. Los cuadros por segundo del archivo se calculan con las imágenes que llegaron, así que el clip dura lo que la espera aunque la simulación vaya lenta. Solo graba con una ronda activa y un clip a la vez. El del último punto puede registrarse justo después de `FIN_RONDA`.
+
 #### Video en vivo (R6)
+
+Es solo para ver la cámara mientras se prueba; no guarda nada.
 
 En la misma computadora: `http://localhost:8080/stream?topic=/image_raw`. Desde otra computadora de la misma red: `http://<IP del robot>:8080/stream?topic=/image_raw` (la IP se ve con `hostname -I`).
 
@@ -208,6 +216,9 @@ tail -5 ~/colmibot_datos/eventos.log
 | `fotos_ronda` | `solo_durante_ronda` | `true` | Solo toma fotos mientras hay una ronda activa |
 | `fotos_ronda` | `una_por_maquina` | `true` | Una sola foto por máquina en cada ronda |
 | `fotos_ronda` | `intervalo_misma_maquina` | `10.0` | Segundos mínimos entre dos fotos de la misma máquina (si `una_por_maquina` es `false`) |
+| `clips_ronda` | `topico_imagen` / `topico_llegada` | `/image_raw` / `/llegada` | Tópicos de entrada |
+| `clips_ronda` | `duracion_s` | `10.0` | Segundos que dura cada clip |
+| `clips_ronda` | `max_cuadros` | `600` | Tope de cuadros en memoria por clip |
 | `imagen_prueba` | `ruta` / `frecuencia` | `~/colmibot_datos/codigos/M-01.png` / `5.0` | Imagen publicada y veces por segundo |
 | `camara` (`camara_opencv`) | `dispositivo` | `/dev/video0` | Cámara a usar |
 | `camara` (`camara_opencv`) | `ancho` / `alto` / `fps` | `640` / `480` / `15.0` | Resolución e imágenes por segundo |
@@ -326,6 +337,7 @@ Los tipos se escriben en mayúsculas:
 |---|---|---|
 | `INICIO_RONDA` y `FIN_RONDA` | `iniciar_ronda()` y `finalizar_ronda()` | Al empezar y terminar una ronda |
 | `FOTO` | `fotos_ronda` (R3) | Al guardar la foto de una máquina |
+| `CLIP` | `clips_ronda` (R6) | Al guardar el clip de video de una máquina (unos 10 s después de `LLEGADA`) |
 | `MANTENIMIENTO` | `consulta_mantenimiento` (R7) | Una vez por visita: la consulta y la fecha que trae el código |
 | `SONIDO_ANORMAL` | `detector_sonido` (R4) | Cuando una ventana de audio se aleja de la línea base |
 | `LLEGADA` y `CODIGO_CONFIRMADO` | `seguir_ruta` | Al llegar a una máquina y al leer su código ahí |
