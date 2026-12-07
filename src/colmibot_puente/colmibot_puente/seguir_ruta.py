@@ -10,7 +10,8 @@ import os
 
 from colmibot_datos.apagado import instalar_ctrl_c
 from colmibot_datos.registro import (carpeta_datos, finalizar_ronda,
-                                     iniciar_ronda, registrar_evento)
+                                     iniciar_ronda, reanudar_registros,
+                                     registrar_evento)
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 import rclpy
@@ -24,6 +25,7 @@ class SeguirRuta(Node):
 
     def __init__(self):
         super().__init__('seguir_ruta')
+        reanudar_registros()  # sesion nueva: sin silencio viejo
         # Valores por defecto sin confirmar: ajustar en pruebas
         self.declare_parameter('nombre', 'ronda')
         self.declare_parameter('frecuencia', 20.0)  # Hz
@@ -355,6 +357,7 @@ class SeguirRuta(Node):
             self.get_logger().info('Ronda interrumpida por orden nueva')
             finalizar_ronda()
             self.ronda = False
+        reanudar_registros()  # orden nueva: los nodos vuelven a atender
         self.ruta = ruta
 
         # Posicion actual en la ruta: el punto mas cercano

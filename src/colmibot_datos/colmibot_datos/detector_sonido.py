@@ -32,7 +32,8 @@ from std_msgs.msg import String
 
 from colmibot_datos import sonido
 from colmibot_datos.maquinas import cargar_maquinas
-from colmibot_datos.registro import carpeta_datos, registrar_evento
+from colmibot_datos.registro import (carpeta_datos, en_silencio,
+                                     registrar_evento)
 
 
 def ruta_base_maquina(maquina):
@@ -132,6 +133,11 @@ class DetectorSonido(Node):
         self.stream.start()
 
     def codigo_cb(self, msg):
+        if en_silencio():
+            self.get_logger().info(
+                'Ronda terminada: no atiende codigos hasta la '
+                'siguiente orden', throttle_duration_sec=30.0)
+            return
         maquina = msg.data.strip().upper()
         if maquina not in self.maquinas or self.maquina is not None:
             return
