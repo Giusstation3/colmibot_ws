@@ -9,6 +9,7 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>colmibot_puente</exec_depend>
   <exec_depend>std_msgs</exec_depend>
+  <exec_depend>colmibot_mundo</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>rclpy</exec_depend>
 

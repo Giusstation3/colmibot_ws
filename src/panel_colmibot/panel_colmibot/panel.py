@@ -10,6 +10,7 @@ import threading
 import time
 
 from ament_index_python.packages import get_package_share_directory
+from panel_colmibot import evidencia
 from panel_colmibot.avance import Avance, escuchar
 import rclpy
 from rclpy.signals import SignalHandlerOptions
@@ -276,7 +277,7 @@ def crear_manejador(panel, pagina):
             elif self.path == '/estado':
                 self.responder(200, 'application/json',
                                json.dumps(panel.estado()).encode())
-            else:
+            elif not evidencia.atender(self, panel.datos):
                 self.responder(404, 'text/plain', b'no existe')
 
         def do_POST(self):

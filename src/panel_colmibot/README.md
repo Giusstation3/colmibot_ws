@@ -29,4 +29,6 @@ Se guardan en `~/colmibot_panel_datos` (se cambia con la variable `COLMIBOT_PANE
 
 ## Qué muestra
 
+La foto, el clip, el sonido y el mantenimiento de cada máquina en la última ronda, y sus eventos.
+
 Estado, máquinas visitadas, mapa, cámara (`web_video_server`, puerto 8080) y la salida del launch. El porcentaje es aproximado: se calcula con `/odom_giro` y los puntos de la ruta.
