@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel COLMIBOT</title>
+<style>
+body{margin:0;padding:20px;background:#f3f4f6;color:#111827;font:14px system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+header{width:100%;display:flex;align-items:center;gap:12px}
+h1{margin:0;font-size:24px}
+h2{margin:6px 0 0;font-size:16px}
+section{background:#fff;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+button{min-height:44px;padding:0 14px;border:1px solid #9ca3af;border-radius:8px;background:#fff;font:inherit;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}
+.azul{background:#1d4ed8;color:#fff;border:0;font-weight:600}
+.verde{background:#0f766e;color:#fff;border:0;font-weight:600}
+.rojo{margin-left:auto;background:#b42318;color:#fff;border:0;font-weight:600}
+.elegido{background:#111827;color:#fff}
+.fila{display:flex;gap:8px}
+.fila>*{flex:1}
+#puntos div{border:2px solid #d1d5db;border-radius:8px;padding:12px;text-align:center;font-weight:600}
+#puntos div.listo{border-color:#0f766e;background:#e6f4f1}
+#fase{font-size:28px;font-weight:700}
+#barra{height:14px;background:#e5e7eb;border-radius:7px;overflow:hidden}
+#lleno{height:14px;width:0;background:#0f766e}
+svg{background:#f9fafb;border-radius:8px}
+#ruta{overflow-wrap:anywhere}
+pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>COLMIBOT</h1>
+<span>Simulación</span>
+<button class="rojo" id="detener">Detener todo</button>
+</header>
+<section style="flex:1 1 260px">
+<h2>1. Preparar</h2>
+<button id="revisar">Revisar procesos viejos</button>
+<button class="azul" id="lanzar">Lanzar simulación</button>
+<h2>2. Sonido (antes de lanzar)</h2>
+<div class="fila">
+<button id="grabar" class="elegido">Línea base</button>
+<button id="detectar">Detectar</button>
+</div>
+<h2>3. Recorrer</h2>
+<button class="verde" data-destino="RONDA">Iniciar ronda completa</button>
+<div class="fila">
+<button data-destino="M-01">M-01</button>
+<button data-destino="M-02">M-02</button>
+<button data-destino="M-03">M-03</button>
+</div>
+<span>Ir a una sola máquina no toma foto ni clip.</span>
+<span id="ruta"></span>
+</section>
+<section style="flex:999 1 460px;min-width:0">
+<div id="fase">Conectando...</div>
+<div id="mensaje"></div>
+<strong id="pct"></strong>
+<div id="barra"><div id="lleno"></div></div>
+<div class="fila" id="puntos">
+<div data-m="M-01">M-01</div>
+<div data-m="M-02">M-02</div>
+<div data-m="M-03">M-03</div>
+</div>
+<div class="fila" style="flex-wrap:wrap">
+<svg viewBox="0 0 1000 700" style="flex:1 1 220px;align-self:flex-start">
+<path d="M140 170h300v360H140zM560 170h300v360H560z" fill="#d1d5db"/>
+<circle cx="915" cy="250" r="20" fill="#6b7280"/>
+<circle cx="950" cy="430" r="20" fill="#6b7280"/>
+<polyline id="rtodo" fill="none" stroke="#9ca3af" stroke-width="6" stroke-dasharray="14 12"/>
+<polyline id="rhecha" fill="none" stroke="#0f766e" stroke-width="12"/>
+<circle id="robot" cx="100" cy="590" r="24" fill="#1d4ed8"/>
+<g font-size="40" text-anchor="middle"><text x="250" y="675">M-01</text><text x="750" y="675">M-02</text><text x="750" y="60">M-03</text></g>
+</svg>
+<div style="flex:1 1 220px;align-self:flex-start;aspect-ratio:4/3;background:#111827;border-radius:8px;overflow:hidden;border:1px solid #d1d5db">
+<img id="camara" alt="C&aacute;mara en vivo" style="display:block;width:100%;visibility:hidden">
+</div>
+</div>
+<h2>Salida</h2>
+<pre id="salida"></pre>
+</section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const destinos = document.querySelectorAll('[data-destino]');
+const NOMBRES = {apagado: 'Apagada', arrancando: 'Arrancando', listo: 'Lista',
+  enviando: 'Enviando orden', recorriendo: 'En recorrido', cerrando: 'Cerrando'};
+let modo = 'grabar';
+let fase = 'apagado';
+
+function enviar(datos) {
+  fetch('/accion', {method: 'POST', headers: {'X-Panel': '1'},
+    body: JSON.stringify(datos)}).then(consultar);
+}
+
+function pintar(e) {
+  fase = e.fase;
+  $('fase').textContent = NOMBRES[e.fase];
+  $('mensaje').textContent = e.mensaje;
+  $('ruta').textContent = e.puntos ? 'Ruta: ' + e.puntos + ' puntos · datos en ' + e.datos :
+    'Falta rutas/ronda.csv en ' + e.datos;
+  const apagado = e.fase === 'apagado';
+  $('lanzar').textContent = apagado ? 'Lanzar simulación' : 'Cerrar simulación';
+  $('lanzar').disabled = e.fase === 'cerrando';
+  $('grabar').disabled = $('detectar').disabled = !apagado;
+  destinos.forEach((b) => {
+    b.disabled = e.fase !== 'listo' || (b.dataset.destino === 'RONDA' && e.usada);
+  });
+  document.querySelectorAll('[data-m]').forEach((d) => {
+    d.className = e.llegadas.includes(d.dataset.m) ? 'listo' : '';
+  });
+  mapa(e.avance, ['listo', 'enviando', 'recorriendo'].includes(e.fase));
+  const caja = $('salida');
+  const alFinal = caja.scrollHeight - caja.scrollTop - caja.clientHeight < 40;
+  caja.textContent = e.salida.join('\n');
+  if (alFinal) caja.scrollTop = caja.scrollHeight;
+}
+
+function mapa(a, viva) {
+  if (a) {
+    const xy = (q) => [(q[0] + 1) * 100, (5.9 - q[1]) * 100];
+    $('rtodo').setAttribute('points', a.ruta.map(xy).join(' '));
+    $('rhecha').setAttribute('points', a.ruta.slice(0, a.i + 1).map(xy).join(' '));
+    const q = a.pose || a.ruta[0];
+    if (q) {
+      $('robot').setAttribute('cx', xy(q)[0]);
+      $('robot').setAttribute('cy', xy(q)[1]);
+    }
+    $('pct').textContent = a.pct + '% de la ruta (aproximado)';
+    $('lleno').style.width = a.pct + '%';
+  }
+  const cam = $('camara');
+  cam.onerror = () => cam.removeAttribute('src');
+  if (viva && !cam.getAttribute('src')) {
+    cam.src = 'http://' + location.hostname + ':8080/stream?topic=/image_raw';
+  }
+  if (!viva) cam.removeAttribute('src');
+  cam.style.visibility = viva ? 'visible' : 'hidden';
+}
+
+function consultar() {
+  fetch('/estado').then((r) => r.json()).then(pintar).catch(() => {
+    $('fase').textContent = 'Sin conexión';
+    $('mensaje').textContent = 'El panel no responde: revisa su terminal.';
+  });
+}
+
+$('revisar').onclick = () => enviar({accion: 'revisar'});
+$('detener').onclick = () => enviar({accion: 'detener'});
+$('lanzar').onclick = () => enviar(fase === 'apagado' ?
+  {accion: 'lanzar', modo: modo} : {accion: 'cerrar'});
+['grabar', 'detectar'].forEach((id) => {
+  $(id).onclick = () => {
+    modo = id;
+    $('grabar').className = id === 'grabar' ? 'elegido' : '';
+    $('detectar').className = id === 'detectar' ? 'elegido' : '';
+  };
+});
+destinos.forEach((b) => {
+  b.onclick = () => enviar({accion: 'ordenar', destino: b.dataset.destino});
+});
+consultar();
+setInterval(consultar, 1000);
+</script>
+</body>
+</html>
