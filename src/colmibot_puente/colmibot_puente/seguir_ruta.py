@@ -38,13 +38,17 @@ class SeguirRuta(Node):
         self.declare_parameter('espera', 10.0)  # s en cada maquina (RONDA)
         self.declare_parameter('dist_obstaculo', 0.25)  # m, rayo central
         # ToF izquierdo y derecho, en diagonal hacia adelante
-        self.declare_parameter('dist_diagonal', 0.25)  # m
+        self.declare_parameter('dist_diagonal', 0.15)  # m, sin confirmar en el robot real
         self.declare_parameter('tiempo_libre', 1.0)  # s libre para seguir
         self.declare_parameter('espera_obstaculo', 3.0)  # s antes de rodear
         self.declare_parameter('paso_lado', 0.35)  # m de lado al rodear
         self.declare_parameter('espacio_lado', 0.40)  # m libres para rodear
         self.declare_parameter('intentos_max', 3)  # rodeos antes de rendirse
         self.declare_parameter('umbral_choque', 5.0)  # m/s2 sobre gravedad
+        # Rampa: cuanto puede cambiar la velocidad por segundo (sin confirmar
+        # en el robot real)
+        self.declare_parameter('acel_lineal', 0.5)  # m/s2
+        self.declare_parameter('acel_angular', 3.0)  # rad/s2
         self.declare_parameter('gravedad', 9.81)  # m/s2
         # Anclaje en cada maquina con las lecturas de ToF grabadas
         self.declare_parameter('tolerancia_lados', 0.005)  # m, izq - der
@@ -70,6 +74,10 @@ class SeguirRuta(Node):
         self.espacio_lado = p('espacio_lado').value
         self.intentos_max = p('intentos_max').value
         self.umbral_choque = p('umbral_choque').value
+        self.acel_lineal = p('acel_lineal').value
+        self.acel_angular = p('acel_angular').value
+        self.periodo = 1.0 / p('frecuencia').value
+        self.ultimo = Twist()  # ultima velocidad publicada
         self.gravedad = p('gravedad').value
         self.tol_lados = p('tolerancia_lados').value
         self.tol_frente = p('tolerancia_frente').value
@@ -492,10 +500,20 @@ class SeguirRuta(Node):
         cmd.angular.z = max(-self.vel_angular,
                             min(self.vel_angular, self.ganancia * error))
 
+    def rampa(self, antes, despues, acel):
+        # Limita el cambio de velocidad en un periodo de control
+        paso = acel * self.periodo
+        return max(antes - paso, min(antes + paso, despues))
+
     def control(self):
         cmd = Twist()  # cero cuando esta quieto
         if self.pose is not None:
             self.paso(cmd)
+        cmd.linear.x = self.rampa(self.ultimo.linear.x, cmd.linear.x,
+                                  self.acel_lineal)
+        cmd.angular.z = self.rampa(self.ultimo.angular.z, cmd.angular.z,
+                                   self.acel_angular)
+        self.ultimo = cmd
         self.pub.publish(cmd)
 
     def paso(self, cmd):
