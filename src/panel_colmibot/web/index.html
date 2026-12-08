@@ -22,7 +22,11 @@ button:disabled{opacity:.4;cursor:not-allowed}
 #puntos div{border:2px solid #d1d5db;border-radius:8px;padding:12px;text-align:center;font-weight:600}
 #puntos div.listo{border-color:#0f766e;background:#e6f4f1}
 #fase{font-size:28px;font-weight:700}
-pre{margin:0;height:340px;overflow:auto;background:#111827;color:#e5e7eb;border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#barra{height:14px;background:#e5e7eb;border-radius:7px;overflow:hidden}
+#lleno{height:14px;width:0;background:#0f766e}
+svg{background:#f9fafb;border-radius:8px}
+#ruta{overflow-wrap:anywhere}
+pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -54,10 +58,26 @@ pre{margin:0;height:340px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <section style="flex:999 1 460px;min-width:0">
 <div id="fase">Conectando...</div>
 <div id="mensaje"></div>
+<strong id="pct"></strong>
+<div id="barra"><div id="lleno"></div></div>
 <div class="fila" id="puntos">
 <div data-m="M-01">M-01</div>
 <div data-m="M-02">M-02</div>
 <div data-m="M-03">M-03</div>
+</div>
+<div class="fila" style="flex-wrap:wrap">
+<svg viewBox="0 0 1000 700" style="flex:1 1 220px;align-self:flex-start">
+<path d="M140 170h300v360H140zM560 170h300v360H560z" fill="#d1d5db"/>
+<circle cx="915" cy="250" r="20" fill="#6b7280"/>
+<circle cx="950" cy="430" r="20" fill="#6b7280"/>
+<polyline id="rtodo" fill="none" stroke="#9ca3af" stroke-width="6" stroke-dasharray="14 12"/>
+<polyline id="rhecha" fill="none" stroke="#0f766e" stroke-width="12"/>
+<circle id="robot" cx="100" cy="590" r="24" fill="#1d4ed8"/>
+<g font-size="40" text-anchor="middle"><text x="250" y="675">M-01</text><text x="750" y="675">M-02</text><text x="750" y="60">M-03</text></g>
+</svg>
+<div style="flex:1 1 220px;align-self:flex-start;aspect-ratio:4/3;background:#111827;border-radius:8px">
+<img id="camara" alt="C&aacute;mara en vivo" style="width:100%;visibility:hidden">
+</div>
 </div>
 <h2>Salida</h2>
 <pre id="salida"></pre>
@@ -92,10 +112,33 @@ function pintar(e) {
   document.querySelectorAll('[data-m]').forEach((d) => {
     d.className = e.llegadas.includes(d.dataset.m) ? 'listo' : '';
   });
+  mapa(e.avance, ['listo', 'enviando', 'recorriendo'].includes(e.fase));
   const caja = $('salida');
   const alFinal = caja.scrollHeight - caja.scrollTop - caja.clientHeight < 40;
   caja.textContent = e.salida.join('\n');
   if (alFinal) caja.scrollTop = caja.scrollHeight;
+}
+
+function mapa(a, viva) {
+  if (a) {
+    const xy = (q) => [(q[0] + 1) * 100, (5.9 - q[1]) * 100];
+    $('rtodo').setAttribute('points', a.ruta.map(xy).join(' '));
+    $('rhecha').setAttribute('points', a.ruta.slice(0, a.i + 1).map(xy).join(' '));
+    const q = a.pose || a.ruta[0];
+    if (q) {
+      $('robot').setAttribute('cx', xy(q)[0]);
+      $('robot').setAttribute('cy', xy(q)[1]);
+    }
+    $('pct').textContent = a.pct + '% de la ruta (aproximado)';
+    $('lleno').style.width = a.pct + '%';
+  }
+  const cam = $('camara');
+  cam.onerror = () => cam.removeAttribute('src');
+  if (viva && !cam.getAttribute('src')) {
+    cam.src = 'http://' + location.hostname + ':8080/stream?topic=/image_raw';
+  }
+  if (!viva) cam.removeAttribute('src');
+  cam.style.visibility = viva ? 'visible' : 'hidden';
 }
 
 function consultar() {

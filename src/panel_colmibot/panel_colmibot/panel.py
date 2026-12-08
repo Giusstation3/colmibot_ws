@@ -10,6 +10,9 @@ import threading
 import time
 
 from ament_index_python.packages import get_package_share_directory
+from panel_colmibot.avance import Avance, escuchar
+import rclpy
+from rclpy.signals import SignalHandlerOptions
 
 PUERTO = 8765
 # Procesos de una ronda en simulacion (el panel no coincide con el patron)
@@ -27,6 +30,7 @@ class Panel:
         self.datos = datos
         self.candado = threading.RLock()
         self.proc = None
+        self.avance = None
         self.salida = deque(maxlen=200)
         self.reiniciar('Lista para lanzar.')
 
@@ -36,6 +40,7 @@ class Panel:
         self.listos = set()
         self.llegadas = []
         self.orden = None
+        self.sin_clip = set()
         self.usada = False  # ya hubo una ronda en este Gazebo
 
     def puntos_ruta(self):
@@ -56,6 +61,7 @@ class Panel:
                 'llegadas': self.llegadas, 'orden': self.orden,
                 'usada': self.usada, 'puntos': self.puntos_ruta(),
                 'datos': self.datos, 'salida': list(self.salida)[-80:],
+                'avance': self.avance and self.avance.resumen(),
             }
 
     def procesos(self):
@@ -97,6 +103,8 @@ class Panel:
             self.salida.clear()
             self.reiniciar('Arrancando Gazebo: puede tardar mas de un minuto.')
             self.fase = 'arrancando'
+            if self.avance:
+                self.avance.reiniciar()
             env = dict(os.environ, COLMIBOT_DATOS=self.datos,
                        QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1',
                        PYTHONUNBUFFERED='1')
@@ -116,6 +124,11 @@ class Panel:
     def procesar(self, linea):
         with self.candado:
             self.salida.append(linea)
+            clip = re.search(r'Clip guardado: \S+_(M-\d+)', linea)
+            if clip:
+                self.sin_clip.discard(clip.group(1))
+                if self.mensaje.startswith('Guardando'):
+                    self.mensaje = 'Ronda terminada.'
             if self.fase == 'cerrando':
                 return
             if 'Lector listo' in linea:
@@ -131,6 +144,10 @@ class Panel:
             llegada = re.match(r'Llegada a (M-\d+)', texto)
             if llegada:
                 self.llegadas.append(llegada.group(1))
+                if self.orden == 'RONDA':
+                    self.sin_clip.add(llegada.group(1))
+                if self.avance:
+                    self.avance.llegar(llegada.group(1))
                 self.mensaje = f'Llego a {llegada.group(1)}.'
                 if llegada.group(1) == self.orden:
                     self.fase = 'listo'
@@ -140,7 +157,9 @@ class Panel:
             elif texto == 'Ronda terminada':
                 self.fase = 'listo'
                 self.usada = True
-                self.mensaje = 'Ronda terminada.'
+                self.mensaje = ('Guardando el ultimo clip...'
+                                if self.sin_clip
+                                else 'Ronda terminada.')
             elif texto.startswith('Choque detectado'):
                 self.fase = 'listo'
                 self.usada = True
@@ -212,6 +231,9 @@ class Panel:
             self.mensaje = 'Cerrando...'
 
         def tarea():
+            limite = time.time() + 30
+            while not todo and self.sin_clip and time.time() < limite:
+                time.sleep(1)  # falta guardar el ultimo clip
             self.cerrar_launch()
             if todo:
                 self.matar_sobrantes()
@@ -220,9 +242,11 @@ class Panel:
             quedan = self.procesos()
             with self.candado:
                 self.salida.extend(quedan)
+                antes = self.llegadas
                 self.reiniciar(f'Quedaron {len(quedan)} procesos: usa '
                                '"Detener todo".' if quedan
                                else 'Todo cerrado.')
+                self.llegadas = antes
 
         threading.Thread(target=tarea, daemon=True).start()
 
@@ -285,6 +309,10 @@ def main():
     pagina = os.path.join(
         get_package_share_directory('panel_colmibot'), 'web', 'index.html')
     panel = Panel(datos)
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    panel.avance = Avance(datos)
+    threading.Thread(target=escuchar, args=(panel.avance,),
+                     daemon=True).start()
     servidor = ThreadingHTTPServer(('127.0.0.1', PUERTO),
                                    crear_manejador(panel, pagina))
     signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -301,6 +329,7 @@ def main():
         panel.fase = 'cerrando'
         panel.cerrar_launch()
         servidor.server_close()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':
