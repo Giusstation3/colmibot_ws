@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>panel_colmibot</name>
+  <version>0.1.0</version>
+  <description>Panel web con botones para la ronda de COLMIBOT en simulacion</description>
+  <maintainer email="juanpa@example.com">JuanPa</maintainer>
+  <license>TODO</license>
+
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>colmibot_puente</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
