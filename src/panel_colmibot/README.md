@@ -1,6 +1,6 @@
 # panel_colmibot
 
-Panel web para lanzar la simulación y la ronda con botones. Solo se abre desde la misma máquina.
+Panel web con dos pestañas: **Real** (el robot) y **Virtual** (la simulación en Gazebo). Es un solo programa y solo se abre desde la misma máquina.
 
 ## Uso
 
@@ -11,7 +11,17 @@ source install/setup.bash
 ros2 run panel_colmibot panel
 ```
 
-Abrir http://localhost:8765. Para salir, Ctrl+C en la terminal.
+Abrir http://localhost:8765. Para salir, Ctrl+C en la terminal. Abre en **Real** si el robot corre en esa máquina y si no en **Virtual**; `?pestana=real` o `?pestana=virtual` en la dirección elige una. `ros2 run panel_colmibot panel real` solo hace que abra en Real.
+
+| | Real | Virtual |
+|---|---|---|
+| Red ROS | La del robot (`ROS_DOMAIN_ID` de la terminal) | Siempre dominio 77 y solo localhost, lo fija el panel |
+| Se activa | Solo si el robot corre en esa máquina; si no, avisa y no publica nada | Siempre; si el robot corre ahí, no lanza Gazebo |
+| Datos | `~/colmibot_datos` (`COLMIBOT_DATOS`) | `~/colmibot_panel_datos` (`COLMIBOT_PANEL_DATOS`) |
+
+Así una simulación nunca habla con el robot, y el panel abierto en una computadora sin robot no le manda órdenes.
+
+## Pestaña Virtual
 
 1. **Revisar procesos viejos.**
 2. Elegir **Línea base** o **Detectar** y pulsar **Lanzar simulación**.
@@ -20,11 +30,7 @@ Abrir http://localhost:8765. Para salir, Ctrl+C en la terminal.
 
 Ir a una sola máquina no toma foto ni clip. Para otra ronda hay que cerrar y volver a lanzar.
 
-## Robot real
-
-```bash
-ros2 run panel_colmibot panel real
-```
+## Pestaña Real
 
 El panel no mueve el robot ni arranca sus nodos. Muestra qué nodos están encendidos, la grabación, la ruta guardada con su mapa a escala, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
 
@@ -44,7 +50,7 @@ Para grabar con el control: **B** libera el paro (el paro también bloquea LB) �
 
 ### Desde otra computadora
 
-Entrar con un túnel y, en esa sesión, arrancar el panel:
+Entrar con un túnel y, en esa sesión, arrancar el panel (en la Raspberry abre en **Real**):
 
 ```bash
 ssh -L 8765:localhost:8765 -L 8080:localhost:8080 colmibot@colmibot-desk.local

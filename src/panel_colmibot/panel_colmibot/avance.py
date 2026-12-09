@@ -6,8 +6,7 @@ import threading
 import time
 
 from nav_msgs.msg import Odometry
-import rclpy
-from rclpy.executors import ExternalShutdownException
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, String
@@ -20,8 +19,10 @@ PAGINA = 1.0  # s sin consulta de la pagina: deja de latir /panel_vivo
 
 class Avance(Node):
 
-    def __init__(self, datos, real=False):
-        super().__init__('panel_colmibot')
+    def __init__(self, datos, real=False, context=None):
+        # context: el de la simulacion va en otro dominio (ver panel.py)
+        super().__init__('panel_colmibot' if real else 'panel_colmibot_sim',
+                         context=context)
         self.archivo = os.path.join(datos, 'rutas', 'ronda.csv')
         self.candado = threading.Lock()
         self.fecha = None
@@ -185,7 +186,10 @@ class Avance(Node):
 
 
 def escuchar(nodo):
+    # Ejecutor propio: cada nodo gira en su contexto (dominio)
+    ejecutor = SingleThreadedExecutor(context=nodo.context)
+    ejecutor.add_node(nodo)
     try:
-        rclpy.spin(nodo)
+        ejecutor.spin()
     except ExternalShutdownException:
         pass
