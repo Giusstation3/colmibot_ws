@@ -3,6 +3,7 @@ import csv
 import math
 import os
 import threading
+import time
 
 from nav_msgs.msg import Odometry
 import rclpy
@@ -18,6 +19,7 @@ class Avance(Node):
         self.archivo = os.path.join(datos, 'rutas', 'ronda.csv')
         self.candado = threading.Lock()
         self.fecha = None
+        self.ultimo = None  # cuando llego el ultimo odom
         self.reiniciar()
         self.create_subscription(Odometry, '/odom' if real else '/odom_giro',
                                  self.odom_cb, 10)
@@ -42,6 +44,9 @@ class Avance(Node):
         if fecha != self.fecha:
             self.fecha = fecha
             self.cargar()
+
+    def hay_odom(self):
+        return self.ultimo is not None and time.monotonic() - self.ultimo < 2
 
     def orden_cb(self, msg):
         if msg.data.strip().upper() == 'RONDA':
@@ -69,6 +74,7 @@ class Avance(Node):
         p = msg.pose.pose.position
         with self.candado:
             self.pose = [p.x, p.y]
+            self.ultimo = time.monotonic()
             # Solo puntos cercanos al actual, para no saltar de tramo
             cerca = range(max(0, self.i - 20),
                           min(len(self.ruta), self.i + 21))

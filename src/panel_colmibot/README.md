@@ -26,7 +26,19 @@ Ir a una sola máquina no toma foto ni clip. Para otra ronda hay que cerrar y vo
 ros2 run panel_colmibot panel real
 ```
 
-El panel solo mira: no arranca ni detiene nada. Muestra qué nodos están encendidos, la grabación, la ruta guardada con su mapa a escala, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
+El panel no mueve el robot ni arranca sus nodos. Muestra qué nodos están encendidos, la grabación, la ruta guardada con su mapa a escala, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
+
+**Grabar ruta** lanza `grabar_ruta`; el robot se maneja con el control (mantener LB; B es el paro). Antes de empezar guarda una copia de la ruta anterior (`rutas/ronda_FECHA.csv`; para recuperarla, copiarla sobre `ronda.csv`). No graba si no llega `/odom`. Para marcar máquinas debe estar encendido `lector_codigos`. **Terminar grabación** cierra el nodo; salir del panel también.
+
+### Desde otra computadora
+
+Todavía sin probar en la Raspberry. Entrar con un túnel y, en esa sesión, arrancar el panel:
+
+```bash
+ssh -L 8765:localhost:8765 -L 8080:localhost:8080 colmibot@colmibot-desk.local
+```
+
+Abrir http://localhost:8765 en la computadora. El panel no queda abierto a la red; el video del puerto 8080 sí se ve en la red de la Raspberry, por `camara.launch.py`.
 
 ## Datos
 
