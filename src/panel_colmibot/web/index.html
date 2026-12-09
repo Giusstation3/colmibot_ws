@@ -98,6 +98,12 @@ const destinos = document.querySelectorAll('[data-destino]');
 const NOMBRES = {apagado: 'Apagada', arrancando: 'Arrancando', listo: 'Lista',
   enviando: 'Enviando orden', recorriendo: 'En recorrido', cerrando: 'Cerrando'};
 let modo = 'grabar';
+let aMano = false;
+
+function marcar() {
+  $('grabar').className = modo === 'grabar' ? 'elegido' : '';
+  $('detectar').className = modo === 'detectar' ? 'elegido' : '';
+}
 let fase = 'apagado';
 
 function enviar(datos) {
@@ -115,6 +121,14 @@ function pintar(e) {
   $('lanzar').textContent = apagado ? 'Lanzar simulación' : 'Cerrar simulación';
   $('lanzar').disabled = e.fase === 'cerrando';
   $('grabar').disabled = $('detectar').disabled = !apagado;
+  // Abierta: el modo real. Apagada: Detectar si ya hay lineas base
+  if (e.modo) {
+    modo = e.modo;
+    aMano = false;
+  } else if (!aMano) {
+    modo = e.bases ? 'detectar' : 'grabar';
+  }
+  marcar();
   destinos.forEach((b) => {
     b.disabled = e.fase !== 'listo' || (b.dataset.destino === 'RONDA' && e.usada);
   });
@@ -164,8 +178,8 @@ $('lanzar').onclick = () => enviar(fase === 'apagado' ?
 ['grabar', 'detectar'].forEach((id) => {
   $(id).onclick = () => {
     modo = id;
-    $('grabar').className = id === 'grabar' ? 'elegido' : '';
-    $('detectar').className = id === 'detectar' ? 'elegido' : '';
+    aMano = true;
+    marcar();
   };
 });
 destinos.forEach((b) => {
