@@ -163,8 +163,9 @@ fi
 echo "== 4/5 Marcando el control como confiable (para que se reconecte solo) =="
 bluetoothctl trust "$MAC" > /dev/null
 
-echo "== 5/5 Conectando =="
-bluetoothctl connect "$MAC" > /dev/null 2>&1
+echo "== 5/5 Conectando (hasta 15 s; el control debe estar encendido) =="
+# Con el control apagado, connect se queda esperando: se corta a los 15 s
+timeout 15 bluetoothctl connect "$MAC" > /dev/null 2>&1
 for _ in 1 2 3 4 5; do
     bluetoothctl info "$MAC" | grep -q "Connected: yes" && break
     sleep 2
@@ -178,8 +179,9 @@ if bluetoothctl info "$MAC" | grep -q "Connected: yes"; then
     echo "Desde ahora se reconecta solo al encenderlo con su boton."
     ls /dev/input/js* 2>/dev/null || echo "(/dev/input/js0 todavia no aparece; puede tardar unos segundos)"
 else
-    echo "Quedo emparejado y confiable, pero no conectado. Encender el control y revisar con:"
-    echo "  bluetoothctl info $MAC"
+    echo "Quedo emparejado y confiable, pero no conectado: el control parece apagado."
+    echo "Enciende el control con su boton y vuelve a correr el script"
+    echo "(o revisa con: bluetoothctl info $MAC)."
     echo "Si se conecta y desconecta una y otra vez con un control de Xbox, revisar que"
     echo "$CONF tenga Privacy = device y los valores de [LE] (los pone este script),"
     echo "reiniciar bluetooth y volver a correr el script."
