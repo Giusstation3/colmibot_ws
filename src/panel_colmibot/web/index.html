@@ -61,9 +61,10 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <section id="tablero" style="flex:1 1 260px" hidden>
 <h2>Robot real</h2>
 <div id="nodos" style="white-space:pre-line;line-height:1.8"></div>
+<button class="verde" id="ruta_nueva">Grabar ruta</button>
 <h2>Ruta guardada</h2>
 <span id="guardada" style="white-space:pre-line;overflow-wrap:anywhere"></span>
-<span>El panel solo mira: no arranca ni detiene el robot. Para pararlo usa el botón de paro del control.</span>
+<span>El panel no mueve el robot. Para grabar, maneja manteniendo LB; B es el paro.</span>
 </section>
 <section style="flex:999 1 460px;min-width:0">
 <div id="fase">Conectando...</div>
@@ -117,6 +118,7 @@ function marcar() {
 }
 let fase = 'apagado';
 let esReal = false;
+let grabandoAqui = false;
 
 function enviar(datos) {
   fetch('/accion', {method: 'POST', headers: {'X-Panel': '1'},
@@ -173,16 +175,21 @@ function pintarReal(e) {
     revisarEvidencia();
   }
   const n = e.nodos;
-  $('fase').textContent = n.grabando ? 'Grabando ruta' : n.ronda ? 'Modo ronda' :
+  const grabando = n.grabando || e.propia;
+  grabandoAqui = e.propia;
+  $('ruta_nueva').textContent = e.propia ? 'Terminar grabación' : 'Grabar ruta';
+  $('ruta_nueva').disabled = n.grabando && !e.propia;
+  $('fase').textContent = grabando ? 'Grabando ruta' : n.ronda ? 'Modo ronda' :
     n.puente ? 'Robot encendido' : n.camara || n.video ? 'Solo cámara' : 'Robot apagado';
-  $('mensaje').textContent = n.grabando ? 'Maneja con el control: la ruta se guarda sola.' : '';
+  $('mensaje').textContent = (grabando ? 'Maneja con el control: la ruta se guarda sola. ' : '') + e.aviso;
   $('nodos').textContent = [['Puente ESP32', n.puente], ['Cámara', n.camara],
-    ['Video', n.video], ['Grabación de ruta', n.grabando], ['Seguir ruta', n.ronda]]
+    ['Video', n.video], ['Grabación de ruta', n.grabando], ['Seguir ruta', n.ronda],
+    ['Lector de códigos', n.lector], ['Control', n.control]]
     .map(([texto, vivo]) => texto + ': ' + (vivo ? 'encendido' : 'apagado')).join('\n');
   $('guardada').textContent = !e.puntos ? 'Sin ruta en ' + e.datos :
     e.puntos + ' puntos · ' + e.fecha + '\nMáquinas: ' +
     (e.marcadas.join(', ') || 'ninguna') + '\n' + e.datos;
-  if (e.avance) mapaReal(e.avance, n.ronda && !n.grabando);
+  if (e.avance) mapaReal(e.avance, n.ronda && !grabando);
   camara(n.video);
 }
 
@@ -244,6 +251,13 @@ function consultar() {
   });
 }
 
+$('ruta_nueva').onclick = () => {
+  if (grabandoAqui) {
+    enviar({accion: 'terminar_ruta'});
+  } else if (confirm('Se va a reemplazar la ruta actual (se guarda una copia). ¿Empezar a grabar?')) {
+    enviar({accion: 'grabar_ruta'});
+  }
+};
 $('revisar').onclick = () => enviar({accion: 'revisar'});
 $('detener').onclick = () => enviar({accion: 'detener'});
 $('lanzar').onclick = () => enviar(fase === 'apagado' ?
