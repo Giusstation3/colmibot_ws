@@ -46,6 +46,8 @@ Para grabar con el control: **B** libera el paro (el paro también bloquea LB) �
 
 **Hombre muerto.** Mientras la página consulta el estado, el panel publica `/panel_vivo`. Con `vigilar_panel` (lo pone `ronda_real`), `arbitro` activa el paro si no llega `/joy` ni `/panel_vivo`: si se cierra la página, se cae el túnel o el panel, el robot se detiene en unos 2 s (medido en simulación: la página consulta cada 0.5 s, el panel deja de latir a 1 s y `arbitro` espera 0.75 s). Al volver la página el paro sigue activo. **Detener no es un paro de emergencia físico**; con control, B. Si `arbitro` no publica `/paro` (versión vieja), el panel no inicia la ronda ni detiene.
 
+**Reiniciar ronda.** A media ronda el botón amarillo dice **Reiniciar ronda** (Y del control ahí no hace nada). Manda otra vez `RONDA`: `seguir_ruta` cierra la ronda actual, abre una nueva y el robot regresa al inicio de la ruta para recorrerla completa. Sirve si se quedó atorado (`OBSTACULO_ATORADO`), pero si un ToF sigue viendo el obstáculo se vuelve a detener ahí: primero hay que quitarlo. Al desaparecer el obstáculo el robot sigue solo, sin reiniciar.
+
 **Peligros.** El panel escucha `/peligro` (`std_msgs/String`, por ejemplo `persona P=0.93`) y muestra una franja roja arriba de la pestaña Real con los avisos del último minuto. Lo debe publicar `decisiones_vision` (Gemini); como el tópico viaja por la red, el aviso llega al panel de la Raspberry aunque el nodo corra en la VM. Es solo un aviso: no detiene el robot.
 
 `grabar_ruta` guarda la ruta anterior como `rutas/ronda_FECHA.csv` (para recuperarla, copiarla sobre `ronda.csv`). No graba si no llega `/odom`. Para marcar máquinas debe estar encendido `lector_codigos`. Salir del panel no detiene la grabación.

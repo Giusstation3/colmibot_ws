@@ -93,7 +93,7 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <span id="chip" class="no">SIN CONTROL</span>
 <strong id="grabacion"></strong>
 <button class="mando mx" id="ruta_nueva"><span class="boton bx">X</span><span id="txt_grabar">Grabar ruta</span></button>
-<button class="mando my" id="ronda_real"><span class="boton by">Y</span><span>Iniciar ronda</span></button>
+<button class="mando my" id="ronda_real"><span class="boton by" id="y_ronda">Y</span><span id="txt_ronda">Iniciar ronda</span></button>
 <button class="mando mb" id="parar_real"><span class="boton bb">B</span><span id="txt_paro">Detener</span></button>
 <span class="pista" id="pista_control"></span>
 <span class="pista">Mantén <span class="boton lb">LB</span> y mueve la palanca para manejar.</span>
@@ -158,6 +158,7 @@ let pestana = null;  // 'real' o 'virtual'
 let grabandoReal = false;
 let paroReal = null;
 let interrumpida = false;
+let enRondaReal = false;
 
 function enviar(datos) {
   fetch('/accion', {method: 'POST', headers: {'X-Panel': '1'},
@@ -271,6 +272,10 @@ function pintarReal(e) {
   $('parar_real').disabled = e.paro === null;
   $('parar_real').classList.toggle('activo', e.paro === true);
   $('txt_paro').textContent = e.paro ? 'Paro activo' : 'Detener';
+  // A media ronda el boton la reinicia (Y del control ahi no hace nada)
+  enRondaReal = e.en_ronda;
+  $('txt_ronda').textContent = e.en_ronda ? 'Reiniciar ronda' : 'Iniciar ronda';
+  $('y_ronda').hidden = e.en_ronda;
   $('pista_control').replaceChildren(...(e.control ?
     ['Para grabar: ', boton('B', 'bb'), ' libera el paro → ', boton('X', 'bx'), ' graba → mantén ', boton('LB', 'lb'), ' y maneja → ', boton('X', 'bx'), ' termina. ',
       boton('Y', 'by'), ' inicia la ronda; ', boton('B', 'bb'), ' es el paro. Durante la ronda no se graba.'] :
@@ -362,7 +367,11 @@ $('ruta_nueva').onclick = () => {
   }
 };
 $('ronda_real').onclick = () => {
-  if (confirm('El robot se va a mover solo. ¿Está en el piso, con espacio y lejos de orillas?')) {
+  const texto = enRondaReal ?
+    'Se cierra la ronda actual y empieza otra: el robot regresa al INICIO de la ruta y la recorre completa. ' +
+    'Si está atorado, quita primero el obstáculo. ¿Reiniciar?' :
+    'El robot se va a mover solo. ¿Está en el piso, con espacio y lejos de orillas?';
+  if (confirm(texto)) {
     enviar({accion: 'ronda_real'});
   }
 };

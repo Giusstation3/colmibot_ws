@@ -165,8 +165,14 @@ class Panel:
         elif not self.puntos_ruta():
             self.aviso = 'No hay ruta grabada.'
         else:
+            # A media ronda, seguir_ruta cierra la actual y empieza otra
+            # desde el inicio de la ruta
+            reinicio = (self.estado_ronda(evidencia.ultima_ronda(self.datos))
+                        == 'en_curso')
             a.iniciar_ronda()
-            self.aviso = 'Ronda iniciada. Detener activa el paro.'
+            self.aviso = ('Ronda reiniciada: regresa al inicio de la ruta.'
+                          if reinicio else
+                          'Ronda iniciada. Detener activa el paro.')
 
     def parar(self):
         if self.avance is None:
