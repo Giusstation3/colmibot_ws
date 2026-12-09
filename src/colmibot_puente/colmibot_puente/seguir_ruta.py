@@ -58,6 +58,9 @@ class SeguirRuta(Node):
         self.declare_parameter('tolerancia_frente', 0.01)  # m
         self.declare_parameter('vel_anclar', 0.05)  # m/s maxima
         self.declare_parameter('tiempo_anclar', 15.0)  # s maximo
+        # Robot real: al iniciar la RONDA se toma que el robot esta en el
+        # primer punto de la ruta (se coloca a mano, la odometria no lo sabe)
+        self.declare_parameter('alinear_inicio', False)
 
         p = self.get_parameter
         self.archivo = os.path.join(carpeta_datos(), 'rutas',
@@ -87,6 +90,7 @@ class SeguirRuta(Node):
         self.tol_frente = p('tolerancia_frente').value
         self.vel_anclar = p('vel_anclar').value
         self.tiempo_anclar = p('tiempo_anclar').value
+        self.alinear_inicio = p('alinear_inicio').value
 
         self.pose = None  # ultima pose de /odom corregida: (x, y, theta)
         self.crudo = None  # ultima pose de /odom sin corregir
@@ -174,6 +178,19 @@ class SeguirRuta(Node):
         theta = 2.0 * math.atan2(q.z, q.w)  # solo yaw
         self.crudo = (pos.x, pos.y, self.angulo(theta))
         self.pose = self.corregir(self.crudo)
+
+    def alinear_con_inicio(self, ruta):
+        # Toma la pose actual como el primer punto de la ruta: la correccion
+        # lleva la pose de /odom (sin corregir) al punto 0
+        x0, y0, th0 = ruta[0][0], ruta[0][1], ruta[0][2]
+        ox, oy, oth = self.crudo
+        dth = self.angulo(th0 - oth)
+        c = math.cos(dth)
+        s = math.sin(dth)
+        self.corr = (x0 - (c * ox - s * oy), y0 - (s * ox + c * oy), dth)
+        self.pose = self.corregir(self.crudo)
+        self.get_logger().info('Inicio alineado: el robot se toma en el '
+                               'primer punto de la ruta')
 
     def corregir(self, crudo):
         # Pose en la ruta: gira dtheta la pose de /odom y traslada (dx, dy)
@@ -377,6 +394,7 @@ class SeguirRuta(Node):
                                    f'la ruta {self.archivo}')
             return
 
+        venia_en_ronda = self.ronda
         if self.ronda:
             self.get_logger().info('Ronda interrumpida por orden nueva')
             finalizar_ronda()
@@ -384,6 +402,12 @@ class SeguirRuta(Node):
             self.avisar_ronda()
         reanudar_registros()  # orden nueva: los nodos vuelven a atender
         self.ruta = ruta
+
+        # Robot real: se coloco en el inicio, la odometria no se entero.
+        # Si venia una ronda (reiniciarla a media ruta) el robot no esta en
+        # el inicio: se queda la odometria y vuelve al inicio por la ruta
+        if orden == 'RONDA' and self.alinear_inicio and not venia_en_ronda:
+            self.alinear_con_inicio(ruta)
 
         # Posicion actual en la ruta: el punto mas cercano
         actual = 0

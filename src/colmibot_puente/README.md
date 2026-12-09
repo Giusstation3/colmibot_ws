@@ -63,6 +63,10 @@ Manejar desde el inicio con L1 presionado y detenerse frente a cada máquina has
 
 **Iniciar la ronda.** Con **Y** (`boton_iniciar` de `seguir_ruta`, 3) o con `RONDA` en `/maquina_objetivo`. Y se ignora mientras se graba o si ya va una ronda. `seguir_ruta` avisa por `/en_ronda` (true o false, cada 0.5 s y al cambiar). En el robot real, `arbitro` arranca en paro (`paro_inicial`): B o `liberar` en `/orden_paro` lo liberan. Con `vigilar_panel` (solo `ronda_real`), si no llega `/joy` ni `/panel_vivo` durante `tiempo_panel` (0.75 s) activa el paro: sin control, el robot solo se mueve con la página del panel abierta.
 
+**Dónde debe estar el robot al empezar.** La ruta se guarda en las coordenadas de la odometría, y la odometría no se entera si el robot se carga a mano. En el robot real, `ronda_real` pone `alinear_inicio`: al pedir la ronda completa, `seguir_ruta` toma que el robot **está en el primer punto de la ruta** y ajusta la odometría a eso. Hay que **colocarlo a mano en el inicio, orientado como al grabar**, y presionar Y; no hace falta reiniciar el servicio. Sin esto, el robot cree que sigue donde terminó la grabación y vuelve al inicio recorriendo la ruta al revés, o gira en su lugar buscándola. Una orden a una sola máquina (`M-03`) no se alinea: necesita saber dónde está. Tampoco se alinea si ya iba una ronda (el botón **Reiniciar ronda** del panel manda `RONDA` a media ruta): el robot no está en el inicio, así que conserva su posición y vuelve al inicio por la ruta. En la simulación el parámetro está apagado, porque el robot ya empieza en el inicio.
+
+En el robot real, `seguir_ruta` usa `vel_lineal` 0.30 m/s y `vel_angular` 1.2 rad/s (en el launch), cerca de lo que manda el control manual. Con 0.15 y 0.8, el PWM era demasiado bajo y las ruedas arrancaban muy lento. Son valores sin confirmar: ajustarlos con el robot.
+
 Para manejar con un script hay que apagar `seguir_ruta` y publicar en `/cmd_vel_auto`: `seguir_ruta` publica ceros ahí a 20 Hz todo el tiempo.
 
 ## La cuenta de las ruedas

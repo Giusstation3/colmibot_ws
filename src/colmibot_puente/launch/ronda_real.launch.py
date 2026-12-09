@@ -54,7 +54,14 @@ def generate_launch_description():
                  'boton_paro': ParameterValue(
                      LaunchConfiguration('boton_paro'), value_type=int)}]),
         Node(package='colmibot_puente', executable='seguir_ruta',
-             name='seguir_ruta', output='screen'),
+             name='seguir_ruta', output='screen',
+             parameters=[{
+                 # Se coloca el robot en el inicio y Y empieza desde ahi
+                 'alinear_inicio': True,
+                 # Como el control manual: con menos, los motores no arrancan
+                 # (sin confirmar: ajustar con el robot)
+                 'vel_lineal': 0.30,
+                 'vel_angular': 1.2}]),
         # Graba la ruta con el boton X del control
         Node(package='colmibot_puente', executable='grabar_ruta',
              name='grabar_ruta', output='screen'),
