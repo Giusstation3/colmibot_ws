@@ -8,6 +8,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -18,6 +19,11 @@ def generate_launch_description():
     return LaunchDescription([
         # Primera ronda grabar, siguientes detectar
         DeclareLaunchArgument('modo', default_value='grabar'),
+        # Botones del control para el arbitro (indices de /joy)
+        DeclareLaunchArgument('boton_mando', default_value='4',
+                              description='Se mantiene para manejar a mano'),
+        DeclareLaunchArgument('boton_paro', default_value='1',
+                              description='Activa o libera el paro'),
         Node(
             package='robot_state_publisher',
             executable='robot_state_publisher',
@@ -37,7 +43,12 @@ def generate_launch_description():
                           'scale_angular': 1.5}]),
         # /cmd_vel_manual y /cmd_vel_auto -> /cmd_vel
         Node(package='colmibot_puente', executable='arbitro',
-             name='arbitro', output='screen'),
+             name='arbitro', output='screen',
+             parameters=[{
+                 'boton_mando': ParameterValue(
+                     LaunchConfiguration('boton_mando'), value_type=int),
+                 'boton_paro': ParameterValue(
+                     LaunchConfiguration('boton_paro'), value_type=int)}]),
         Node(package='colmibot_puente', executable='seguir_ruta',
              name='seguir_ruta', output='screen'),
         # Camara, lector, fotos y video web
