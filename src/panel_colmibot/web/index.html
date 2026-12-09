@@ -140,6 +140,7 @@ let fase = 'apagado';
 let esReal = false;
 let grabandoReal = false;
 let paroReal = null;
+let interrumpida = false;
 
 function enviar(datos) {
   fetch('/accion', {method: 'POST', headers: {'X-Panel': '1'},
@@ -207,6 +208,7 @@ function pintarReal(e) {
   const grabando = e.grabando === true;
   grabandoReal = grabando;
   paroReal = e.paro;
+  interrumpida = e.interrumpida;
   $('chip').textContent = e.control ? 'CONTROL CONECTADO' : 'SIN CONTROL';
   $('chip').className = e.control ? 'si' : 'no';
   $('grabacion').textContent = 'Grabación: ' + (e.grabando === null ?
@@ -366,7 +368,8 @@ function tarjeta(codigo, d) {
 
 function evidencia(e) {
   $('ronda').textContent = !e.ronda ? 'Todavía no hay rondas.' :
-    'Ronda ' + e.ronda + (e.terminada ? ' (terminada)' : ' (en curso)');
+    'Ronda ' + e.ronda + (e.terminada ? ' (terminada)' :
+      esReal && interrumpida ? ' (interrumpida: no terminó, se reinició el robot)' : ' (en curso)');
   const lista = $('maquinas');
   const codigos = Object.keys(e.maquinas);
   while (lista.children.length > codigos.length) lista.lastChild.remove();

@@ -1,6 +1,7 @@
 """Panel web de COLMIBOT: lanza la simulacion y manda ordenes con botones."""
 from collections import deque
 import csv
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -86,6 +87,36 @@ class Panel:
         return {nombre: any(ruta in x for x in vivos)
                 for nombre, ruta in NODOS.items()}
 
+    def seguir_desde(self):
+        """Hora (epoch) en que arranco seguir_ruta; None si no corre."""
+        res = subprocess.run(['pgrep', '-f', NODOS['ronda']],
+                             capture_output=True, text=True)
+        edades = []
+        for pid in res.stdout.split():
+            ps = subprocess.run(['ps', '-o', 'etimes=', '-p', pid],
+                                capture_output=True, text=True)
+            if ps.stdout.strip().isdigit():
+                edades.append(int(ps.stdout))
+        return time.time() - max(edades) if edades else None
+
+    def estado_ronda(self, ronda):
+        """'en_curso', 'interrumpida' o None segun eventos.log y seguir_ruta.
+
+        Una ronda sin FIN_RONDA solo sigue si el seguir_ruta que corre ya
+        estaba antes de que empezara; si no (apagon, reinicio), se corto.
+        """
+        if not ronda['ronda'] or ronda['terminada']:
+            return None
+        try:
+            inicio = datetime.strptime(ronda['ronda'],
+                                       '%Y-%m-%d_%H-%M-%S').timestamp()
+        except ValueError:
+            return 'interrumpida'
+        desde = self.seguir_desde()
+        if desde is None or desde > inicio + 2:  # 2 s de margen
+            return 'interrumpida'
+        return 'en_curso'
+
     def grabar(self, orden):
         """Empieza o termina la grabacion del grabar_ruta del servicio."""
         a = self.avance
@@ -133,7 +164,7 @@ class Panel:
         if a:
             a.refrescar()
             a.consulta()  # la pagina sigue abierta: late /panel_vivo
-        ronda = evidencia.ultima_ronda(self.datos)
+        ronda = self.estado_ronda(evidencia.ultima_ronda(self.datos))
         return {
             'real': True, 'datos': self.datos, 'puntos': self.puntos_ruta(),
             'marcadas': marcadas, 'fecha': fecha,
@@ -141,7 +172,8 @@ class Panel:
             'grabando': a.estado_grabacion() if a else None,
             'control': bool(a) and a.control(),
             'paro': a.estado_paro() if a else None,
-            'en_ronda': bool(ronda['ronda']) and not ronda['terminada'],
+            'en_ronda': ronda == 'en_curso',
+            'interrumpida': ronda == 'interrumpida',
             'aviso': self.aviso,
         }
 
