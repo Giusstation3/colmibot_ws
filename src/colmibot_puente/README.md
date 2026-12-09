@@ -93,6 +93,28 @@ Al terminar queda el archivo `ronda_terminada.txt` en la carpeta de datos, y `de
 rm -f "${COLMIBOT_DATOS:-$HOME/colmibot_datos}/ronda_terminada.txt"
 ~~~
 
+## Control por Bluetooth (robot real)
+
+El control se empareja con la Raspberry **una sola vez**. Queda como confiable y después se reconecta solo cada vez que se enciende; `joy_node` (lo lanza `ronda_real.launch.py`) lo lee sin cambiar código.
+
+1. Poner el control en modo de emparejar. **Xbox:** encenderlo y mantener el botón pequeño junto al puerto USB hasta que el logo parpadee rápido (de los Xbox One, solo el modelo 1708 y posteriores tienen Bluetooth; el modelo está bajo la tapa de las pilas). **PS5:** mantener Create + PS hasta que la luz parpadee rápido.
+2. En la Raspberry, desde la carpeta del repositorio:
+
+~~~bash
+bash src/joystick_teleop/scripts/conectar_control.sh            # control de Xbox
+bash src/joystick_teleop/scripts/conectar_control.sh DualSense  # control de PS5
+~~~
+
+El script enciende el Bluetooth, busca el control, lo empareja, lo marca como confiable y lo conecta. Debe terminar con `LISTO` y mostrar `/dev/input/js0`. Pide la contraseña de la Raspberry para encender el Bluetooth.
+
+**Botones del árbitro.** `arbitro` usa los índices de `/joy`: `boton_mando` (se mantiene para manejar a mano, 4 por defecto, L1 del control de PS5) y `boton_paro` (activa o libera el paro, 1 por defecto, círculo). Cada control numera distinto sus botones; se revisan con `ros2 run joy joy_node` en una terminal y `ros2 topic echo /joy --field buttons` en otra, y se pasan al lanzar, sin tocar el código:
+
+~~~bash
+ros2 launch colmibot_puente ronda_real.launch.py modo:=grabar boton_mando:=<indice> boton_paro:=<indice>
+~~~
+
+El script todavía no se ha probado en la Raspberry con el control real.
+
 ## Robot real (pendiente)
 
 `ros2 launch colmibot_puente ronda_real.launch.py modo:=grabar` (o `detectar`). No se ha probado en el robot. Falta:
