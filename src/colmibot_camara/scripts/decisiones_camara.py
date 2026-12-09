@@ -6,7 +6,7 @@ la respuesta, la confianza y un veredicto. Es solo una prueba: no mueve
 el robot ni usa ROS.
 
 Hay dos juegos de preguntas:
-    peligros  humo, llamas, persona, obstaculo y derrame (al recorrer)
+    peligros  humo, llamas, persona, obstaculo, derrame y pieza suelta
     maquina   luz indicadora, alarma, proteccion abierta y fuga (al llegar)
 
 Uso:
@@ -57,15 +57,20 @@ PELIGROS = {
         'A person is in the way or very close.',
         'No person, or a person far away.'),
     'obstaculo': si_no(
-        'Is there an object or box on the floor in front of the camera '
-        'that a small robot would have to go around?',
-        'Something blocks the way ahead.',
-        'The floor ahead is clear.'),
+        'Is something solid, such as a box, a bag or a person, filling a '
+        'large part of the camera view, close in front of it?',
+        'A solid object or a person fills much of the view.',
+        'No solid object or person fills the view.'),
     'derrame': si_no(
         'Is there a liquid spill or puddle on the floor in front of the '
         'camera?',
         'A liquid spill or puddle is visible.',
         'The floor is dry.'),
+    'pieza': si_no(
+        'Is there a loose screw, bolt, nut or other small metal part '
+        'lying on the surface in front of the camera?',
+        'A small loose metal part is lying on the surface.',
+        'No loose small metal parts on the surface.'),
 }
 
 MAQUINA = {
