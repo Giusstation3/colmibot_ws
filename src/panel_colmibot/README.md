@@ -20,6 +20,14 @@ Abrir http://localhost:8765. Para salir, Ctrl+C en la terminal.
 
 Ir a una sola máquina no toma foto ni clip. Para otra ronda hay que cerrar y volver a lanzar.
 
+## Robot real
+
+```bash
+ros2 run panel_colmibot panel real
+```
+
+El panel solo mira: no arranca ni detiene nada. Muestra qué nodos están encendidos, la grabación y la ruta guardada, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
+
 ## Datos
 
 Se guardan en `~/colmibot_panel_datos` (se cambia con la variable `COLMIBOT_PANEL_DATOS`).
