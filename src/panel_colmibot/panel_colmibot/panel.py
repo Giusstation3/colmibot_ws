@@ -207,6 +207,7 @@ class Panel:
             'paro': a.estado_paro() if a else None,
             'en_ronda': ronda == 'en_curso',
             'interrumpida': ronda == 'interrumpida',
+            'peligros': a.estado_peligros(),
             'aviso': self.aviso,
         }
 

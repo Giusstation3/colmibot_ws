@@ -45,6 +45,9 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 #pestanas{display:flex;gap:4px;background:#e5e7eb;border-radius:10px;padding:4px}
 #pestanas button{min-height:36px;border:0;background:transparent;font-weight:700;padding:0 22px;border-radius:8px;color:#4b5563}
 #pestanas button.activa{background:#fff;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+#peligro{width:100%;box-sizing:border-box;background:#b91c1c;color:#fff;border-radius:10px;padding:12px 18px;font-weight:700;box-shadow:0 0 0 3px #fecaca;animation:latido 1.2s ease-in-out infinite}
+#peligro ul{margin:6px 0 0;padding-left:20px;font-weight:500}
+@keyframes latido{50%{box-shadow:0 0 0 7px #fecaca}}
 .tarjeta audio,.tarjeta img,.tarjeta video{width:100%;border-radius:6px}
 </style>
 </head>
@@ -58,6 +61,10 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 </nav>
 <button class="rojo sim" id="detener">Detener todo</button>
 </header>
+<div id="peligro" role="alert" hidden>
+<div>&#9888; PELIGRO detectado por la cámara (Gemini). Revisa al robot; el panel no lo detiene.</div>
+<ul id="peligros"></ul>
+</div>
 <section id="mandos" style="flex:1 1 260px">
 <h2>1. Preparar</h2>
 <button id="revisar">Revisar procesos viejos</button>
@@ -165,6 +172,7 @@ function aplicarPestana(p) {
     b.classList.toggle('activa', b.dataset.pestana === p));
   $('mandos').hidden = esReal;
   $('tablero').hidden = !esReal;
+  $('peligro').hidden = true;
   document.querySelectorAll('.sim, .plano').forEach((x) => x.toggleAttribute('hidden', esReal));
   ['rtodo', 'rhecha'].forEach((id) => $(id).setAttribute('points', ''));
   $('marcas').replaceChildren();
@@ -231,6 +239,7 @@ function boton(letra, clase) {
 function pintarReal(e) {
   $('real_activo').hidden = !e.activo;
   $('real_inactivo').hidden = e.activo;
+  $('peligro').hidden = !(e.activo && e.peligros && e.peligros.length);
   if (!e.activo) {
     $('fase').textContent = 'Robot no conectado aquí';
     $('mensaje').textContent = e.aviso;
@@ -246,6 +255,8 @@ function pintarReal(e) {
   grabandoReal = grabando;
   paroReal = e.paro;
   interrumpida = e.interrumpida;
+  $('peligros').replaceChildren(...(e.peligros || []).map((p) =>
+    nuevo('li', p.texto + ' · hace ' + p.hace + ' s')));
   $('chip').textContent = e.control ? 'CONTROL CONECTADO' : 'SIN CONTROL';
   $('chip').className = e.control ? 'si' : 'no';
   $('grabacion').textContent = 'Grabación: ' + (e.grabando === null ?
