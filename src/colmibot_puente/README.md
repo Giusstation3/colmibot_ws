@@ -12,7 +12,7 @@ Movimiento de COLMIBOT: puente con la ESP32, arbitraje de velocidad, grabación 
 | `seguir_ruta` | Repite la ruta, se ancla en cada máquina, evita obstáculos y detecta choques |
 | `odometria_giro` | Publica `/odom_giro`: rumbo del giroscopio y distancia de las ruedas |
 
-El firmware del repositorio (`esp32_puente/esp32_puente.ino`) por ahora solo mueve los motores: no envía encoders, IMU ni ToF.
+El firmware del repositorio (`esp32_puente/esp32_puente.ino`) mueve los motores y envía encoders (50 Hz), IMU (50 Hz) y ToF (10 Hz). Ver [Robot real](#robot-real).
 
 Tópicos propios: `/maquina_objetivo` (orden: `RONDA` o el código de una máquina), `/llegada` (código de la máquina, una vez al llegar), `/cmd_vel_manual` y `/cmd_vel_auto` (entradas de `arbitro`).
 
@@ -114,12 +114,85 @@ El script enciende el Bluetooth, busca el control, lo empareja, lo marca como co
 ros2 launch colmibot_puente ronda_real.launch.py modo:=grabar boton_mando:=<indice> boton_paro:=<indice>
 ~~~
 
-El script todavía no se ha probado en la Raspberry con el control real.
+**Control de Xbox Series (Bluetooth LE).** Con la configuración por defecto de BlueZ, el control se empareja pero se cae a los 70 s o antes y su luz parpadea sin parar (se reconecta y se vuelve a caer). Pasa porque BlueZ no le entrega su identidad y el control da por incompleto el emparejado. Se arregla en la Raspberry agregando esto a `/etc/bluetooth/main.conf` (guardar una copia antes):
 
-## Robot real (pendiente)
+~~~ini
+[General]
+Privacy = device
+JustWorksRepairing = confirm
 
-`ros2 launch colmibot_puente ronda_real.launch.py modo:=grabar` (o `detectar`). No se ha probado en el robot. Falta:
+[LE]
+MinConnectionInterval = 7
+MaxConnectionInterval = 9
+ConnectionLatency = 0
+ConnectionSupervisionTimeout = 200
+~~~
 
-- Firmware que envíe encoders, IMU y ToF. Sin `/odom`, `seguir_ruta` ignora las órdenes.
-- `ronda_real` sigue con `/odom`. Antes de usar `odometria_giro` hay que medir en el BMI270 el eje, el signo y el sesgo del giro (`puente_esp32` lo publica en bruto; `odometria_giro` tiene `signo_giro`, pero no quita el sesgo).
-- Ajustar `umbral_choque`.
+Después:
+
+~~~bash
+sudo systemctl restart bluetooth
+bluetoothctl remove <MAC del control>
+bash src/joystick_teleop/scripts/conectar_control.sh
+~~~
+
+Poner el control en modo de emparejar justo antes de correr el script: ese modo dura poco y, si el script tarda en encontrarlo, falla con `ConnectionAttemptFailed`. Con esto el control aguantó 150 s conectado y `/joy` llegó a ~11 Hz. `Privacy = device` puede impedir emparejar otros dispositivos Bluetooth; si pasa, se quita esa línea. El driver `xpadneo` no hizo falta para arreglar la caída.
+
+El usuario de la Raspberry tiene que estar en el grupo `input` (`sudo usermod -aG input $USER` y volver a entrar), si no `joy_node` no puede leer el control. Con un control de Xbox, A es el botón 0, B el 1 y LB el 4, así que los valores por defecto de `arbitro` sirven: LB se mantiene para manejar y B activa el paro.
+
+## Puesta en marcha en la Raspberry
+
+Así llegamos a tener el robot real hablando con ROS.
+
+**Conexión.** La computadora y la Raspberry se unen con un cable USB LAN y la conexión de red en modo compartido (NetworkManager). La Raspberry queda en `10.42.0.x` y se encuentra como `colmibot-desk.local`. Para entrar: `ssh colmibot@colmibot-desk.local`; con `ssh-copy-id` ya no pide la contraseña cada vez. Si la Raspberry se apaga, el enlace tarda uno o dos minutos en volver.
+
+**Orden de las pruebas.** Una cosa a la vez, con las ruedas en el aire para los motores: motores, encoders, `/odom`, ToF, IMU, cámara y control.
+**Cosas que nos pasaron:**
+
+| Qué se veía | Qué era |
+|---|---|
+| Los motores no se movían | El cable de tierra del driver estaba en la fila V de la placa de expansión y no en la G |
+| Avanzar giraba las ruedas hacia atrás | El sentido estaba al revés; se corrige con `NIVEL_ADELANTE` |
+| `/odom` retrocedía al avanzar | El encoder derecho cuenta al revés; se corrige con `SIGNO_ENC_DER` |
+| Dos ToF contestaban en la misma dirección | Hay que cambiar la dirección de cada uno antes de iniciarlo, con los demás apagados por XSHUT |
+| Un ToF se veía muerto al arrancar | A veces solo se leía demasiado pronto; se valida con una lectura antes de darlo por bueno |
+| `joy_node` no recibía nada | Al usuario le faltaba el grupo `input` |
+| La cámara no abría | Al usuario le faltaba el grupo `video` |
+
+**Respaldo.** La ESP32 ya traía un programa cargado. Antes de reemplazarlo lo guardamos con `esptool read_flash` (a 230400, a 460800 falló) para poder devolverlo. El `esptool` de apt estaba roto; el oficial va en un entorno virtual.
+
+## Robot real
+
+`ros2 launch colmibot_puente ronda_real.launch.py modo:=grabar` (o `detectar`).
+
+**Firmware.** Se compila y se carga desde la Raspberry (el robot lleva la ESP32 conectada por USB):
+
+~~~bash
+arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 --build-path ~/esp32_build src/colmibot_puente/esp32_puente
+arduino-cli upload  --fqbn esp32:esp32:esp32doit-devkit-v1 -p /dev/ttyUSB0 --build-path ~/esp32_build src/colmibot_puente/esp32_puente
+~~~
+
+Hace falta el núcleo `esp32:esp32` de arduino-cli y las librerías `VL53L0X` (Pololu) y `SparkFun BMI270 Arduino Library`. El usuario debe estar en los grupos `dialout` (puerto USB), `video` (cámara) e `input` (control). Antes de cargar conviene guardar el firmware que traía la ESP32 con `esptool read_flash`.
+
+Qué envía la ESP32 por serial a 115200: `E,izq,der` (cuentas de los encoders, 50 Hz), `T,izq,frontal,der` en mm (10 Hz), `I,ax,ay,az,gx,gy,gz` en m/s² y rad/s (50 Hz). Recibe `M,izq,der` (PWM de -255 a 255) y `Z` (recalibrar el sesgo del giroscopio con el robot quieto). El giroscopio se calibra al arrancar, así que el robot debe estar quieto al encenderlo o al abrir el puerto serie.
+
+**Probado en el robot (8 dic).**
+
+| Parte | Resultado |
+|---|---|
+| Motores | Giran en el sentido correcto (`NIVEL_ADELANTE`) |
+| Encoders | 1920 cuentas por vuelta; el derecho cuenta al revés y se corrige con `SIGNO_ENC_DER` |
+| `/odom` | Llega a ~47 Hz |
+| ToF frontal | Mide bien. El izquierdo y el derecho no responden y se reportan como 8190 (fuera de alcance) |
+| IMU | Un giro de 90° a mano integró +88.6°; deriva en reposo de ~1.5°/min |
+| Cámara | C920 en `/image_raw`, 640x480 a ~15 fps; el video web sale por el puerto 8080 |
+| Control Bluetooth | Estable con la configuración de arriba |
+
+**Pendiente.**
+
+- **ToF laterales.** Sin el izquierdo y el derecho, el anclaje de dos diagonales, el freno diagonal y el paso de lado no funcionan; el robot solo ve al frente.
+- **Ruta.** `ronda.csv` no está grabada en el robot real: el primer intento casi no se movió. Hay que enseñarla de nuevo (la de Gazebo no sirve porque se grabó con otra odometría).
+- **`odometria_giro`.** `ronda_real` sigue con `/odom`. Falta probar `/odom_giro` en el robot y recalibrar el giroscopio con `Z` antes de cada ronda, porque deriva.
+- **Voltaje de los encoders.** Falta revisar si se alimentan con 3.3 V o con 5 V.
+- **Lector de códigos y micrófono.** En la Raspberry falta instalar `pyzbar` (sin él `lector_codigos` se cierra) y no hay micrófono conectado, así que `detector_sonido` no oye nada.
+- **`umbral_choque`.** Ajustarlo con choques reales.
