@@ -19,12 +19,15 @@
 # sin parar. Antes de cambiarlo muestra que va a cambiar y pide confirmacion
 # [s/N]; guarda una copia del archivo. Para correrlo sin preguntar:
 #   CONFIRMAR_BLUEZ=s bash src/joystick_teleop/scripts/conectar_control.sh
+# Si pregunto o reinicio bluetooth, antes de buscar el control pide ponerlo
+# en modo de emparejar (ese modo dura poco).
 
 set -u
 NOMBRE="${1:-Xbox}"
 ESPERA_BUSQUEDA=20
 CONF=/etc/bluetooth/main.conf
 CAMBIO_CONF=0
+PREGUNTO=0
 
 # Deja "clave = valor" en main.conf: cambia la linea (aunque este comentada)
 # o, si no existe, la agrega debajo de su seccion.
@@ -71,6 +74,7 @@ FIN
         echo "   Tambien se borrara el emparejado actual del control ($MAC) y se volvera a emparejar."
     fi
     if [ "${CONFIRMAR_BLUEZ:-}" != s ]; then
+        PREGUNTO=1
         read -r -p "   Continuar? [s/N] " r || r=""
         case "${r,,}" in
             s|si) ;;
@@ -131,6 +135,10 @@ fi
 if [ -n "$MAC" ]; then
     echo "== 3/5 El control ya estaba emparejado: $MAC =="
 else
+    # Preguntar o reiniciar bluetooth toma tiempo y el modo de emparejar dura poco
+    if [ "$PREGUNTO" = 1 ] || [ "$CAMBIO_CONF" = 1 ]; then
+        read -r -p "   Pon el control en modo de emparejar (logo parpadeando rapido) y presiona Enter " _ || true
+    fi
     echo "== 3/5 Buscando el control durante $ESPERA_BUSQUEDA s (debe parpadear rapido) =="
     bluetoothctl --timeout "$ESPERA_BUSQUEDA" scan on > /dev/null 2>&1
     MAC=$(bluetoothctl devices | grep -i -- "$NOMBRE" | awk '{print $2}' | head -n 1)
