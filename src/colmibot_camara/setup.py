@@ -33,6 +33,8 @@ setup(
             'clips_ronda = colmibot_camara.clips_ronda:main',
             'imagen_prueba = colmibot_camara.imagen_prueba:main',
             'camara_opencv = colmibot_camara.camara_opencv:main',
+            'decisiones = colmibot_camara.decisiones:main',
+            'decisiones_vision = colmibot_camara.decisiones_vision:main',
         ],
     },
 )

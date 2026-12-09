@@ -28,6 +28,7 @@ svg{background:#f9fafb;border-radius:8px}
 [hidden]{display:none!important}
 #ruta{overflow-wrap:anywhere}
 pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.peligro{background:#b42318;color:#fff;font-weight:600}
 .tarjeta{flex:1 1 250px;display:flex;flex-direction:column;gap:8px;border:1px solid #d1d5db;border-radius:8px;padding:10px}
 .tarjeta audio,.tarjeta img,.tarjeta video{width:100%;border-radius:6px}
 </style>
@@ -329,7 +330,14 @@ function evidencia(e) {
   const log = $('eventos');
   const todo = e.eventos.map((x) => x.join('  ')).join('\n');
   if (log.textContent !== todo) {
-    log.textContent = todo;
+    // Cada evento va en su span; los PELIGRO (Decisions API) salen en rojo.
+    // El texto total queda igual que antes, sin salto de linea al final
+    log.replaceChildren(...e.eventos.map((x, i) => {
+      const linea = document.createElement('span');
+      linea.textContent = x.join('  ') + (i < e.eventos.length - 1 ? '\n' : '');
+      if (x[1] === 'PELIGRO') linea.className = 'peligro';
+      return linea;
+    }));
     log.scrollTop = log.scrollHeight;
   }
 }

@@ -19,7 +19,8 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
     │   └── datos_fisicos.csv              # masas, centros de masa e inercias medidos en SolidWorks
     └── src/
         ├── colmibot_camara/               # cámara: códigos, fotos y video web (Axalli)
-        │   ├── colmibot_camara/           # camara_opencv, lector_codigos, fotos_ronda, imagen_prueba
+        │   ├── colmibot_camara/           # camara_opencv, lector_codigos, fotos_ronda, imagen_prueba,
+        │   │                              # decisiones y decisiones_vision (Gemini Decisions API)
         │   └── launch/                    # camara, prueba_sin_camara y simulacion (.launch.py)
         ├── colmibot_datos/                # datos, registros y audio (JuanPa)
         │   ├── colmibot_datos/            # maquinas, registro, mantenimiento, consulta_mantenimiento,
@@ -274,6 +275,109 @@ Fecha: 2026-12-05. Equipo: Ubuntu 24.04 en máquina virtual VMware (sin GPU), Ga
 | `Could not resolve host: github.com` | La red NAT de VMware se queda sin conexión | Reiniciar la máquina virtual o los servicios **VMware NAT Service** y **VMware DHCP Service** en Windows |
 | En simulación, `set_pose` respondió `Service call timed out` y el robot llegó a M-03 después de `FIN_RONDA` | La máquina virtual sin GPU es lenta; además los nodos tardaron cerca de un minuto en arrancar | Esperar a que salga `Lector listo` antes de iniciar la ronda, `--timeout 10000` en `set_pose` y 20 s frente a cada máquina |
 | Con el robot quieto frente a una máquina se tomaba una foto cada 10 s, y después de `FIN_RONDA` se creaba otra carpeta de ronda | `fotos_ronda` tomaba fotos sin revisar si había ronda activa, y `guardar_foto` crea una ronda nueva si no hay ninguna | `fotos_ronda` ahora solo toma fotos con una ronda activa y una por máquina en cada ronda (parámetros `solo_durante_ronda` y `una_por_maquina`) |
+
+#### Gemini Decisions API
+
+Usa la API Gemini Decisions de Google para que el robot detecte peligros en lo que ve la cámara (humo, llamas, personas, obstáculos, derrames y piezas sueltas) y revise el estado de una máquina al llegar a ella. Son dos cosas: `decisiones`, un comando que se corre a mano con una foto, y `decisiones_vision`, un nodo que vigila la cámara durante la ronda y avisa. Ninguno mueve ni frena el robot.
+
+##### Qué es la API
+
+Decisions (modelo `gemini-decision-1`) responde preguntas de opción cerrada sobre una imagen, un audio o un video. No escribe texto: para cada pregunta devuelve una probabilidad. Usamos dos tipos de pregunta: sí o no (`noul`), que devuelve la probabilidad de sí, y elegir una opción (`choice`), que devuelve una probabilidad por opción. Cada respuesta trae también una **confianza**, que es el valor más alto entre la probabilidad de sí y la de no.
+
+Se pueden mandar hasta 1000 preguntas en una sola llamada y la espera casi no crece con su número. Solo se cobra lo que se manda (la imagen y el texto), no la respuesta.
+
+##### El comando `decisiones`
+
+`decisiones` (`colmibot_camara/decisiones.py`) toma una foto, manda un juego de preguntas **en una sola llamada** y muestra, para cada una, la respuesta, la confianza y un veredicto. Usa solo la librería estándar de Python, así que no hay nada que instalar.
+
+| Juego | Para qué | Preguntas |
+|---|---|---|
+| `peligros` | Mientras el robot patrulla | humo, llamas, persona, obstáculo, derrame y pieza suelta |
+| `maquina` | Al llegar a una máquina | luz indicadora (verde, amarilla, roja, apagada u otra), alarma en pantalla, protección abierta y fuga |
+
+~~~bash
+ros2 run colmibot_camara decisiones peligros foto.jpg
+ros2 run colmibot_camara decisiones maquina foto.jpg
+ros2 run colmibot_camara decisiones peligros "http://<IP del robot>:8080/snapshot?topic=/image_raw"
+~~~
+
+La imagen tiene que ser JPEG o PNG. La última forma toma una foto del video web del robot en ese momento. Cómo decide:
+
+- Una pregunta de sí o no da **SI** si la probabilidad es de 0.5 o más, y **NO** si es menor.
+- Si la confianza es menor a **0.7**, el veredicto es **DUDOSO** y el script pide revisarla a mano. Una respuesta dudosa nunca cuenta como alerta. Ese valor está al inicio del script (`CONFIANZA_MIN`).
+- Se levanta una **ALERTA** por cada pregunta con SI y cuando la luz de la máquina es roja.
+
+##### El nodo `decisiones_vision`
+
+Toma el último cuadro de `/image_raw` cada `intervalo_s` segundos y le hace a Google las seis preguntas de `peligros` en una sola llamada. Cuando ve un peligro lo avisa igual que un choque: con un aviso en la terminal y con un evento `PELIGRO` en `eventos.log`. El panel muestra los eventos de la ronda y marca los `PELIGRO` en rojo, así que ahí también se ven. Solo aparecen mientras hay una ronda en curso.
+
+~~~bash
+ros2 run colmibot_camara decisiones_vision
+~~~
+
+~~~
+[WARN] [decisiones_vision]: Peligro: persona (P=0.93, confianza 0.93)
+~~~
+
+~~~
+2026-12-09 09:48:02 | PELIGRO | persona P=0.93
+~~~
+
+- Solo cuenta una respuesta con confianza de 0.7 o más. Las dudosas solo salen como información en la terminal y no se registran.
+- Un peligro se avisa cuando aparece. Si sigue ahí, se vuelve a avisar cada `enfriamiento_s` segundos, y si desaparece y vuelve, se avisa de nuevo enseguida.
+- Por defecto solo vigila mientras hay una ronda activa, igual que `fotos_ronda`.
+- La pregunta tarda alrededor de un segundo y va en otro hilo, así que el nodo no se detiene. Si Google no responde, avisa en la terminal y sigue intentando.
+- Si no hay llave, no arranca y lo dice.
+
+| Parámetro | Valor por defecto | Descripción |
+|---|---|---|
+| `topico_imagen` | `/image_raw` | Imagen a revisar |
+| `intervalo_s` | `5.0` | Segundos entre una revisión y la siguiente |
+| `enfriamiento_s` | `30.0` | Segundos para repetir el aviso de un peligro que sigue ahí |
+| `solo_durante_ronda` | `true` | Solo vigila mientras hay una ronda activa |
+| `confianza_min` | `0.7` | Confianza mínima para contar una respuesta |
+
+Cada revisión es una llamada a Google, así que con `intervalo_s` de 5 son unas 12 por minuto. Como la llave solo está en la máquina virtual, el nodo corre ahí y lee la cámara por la red.
+
+##### La llave de la API
+
+El script la busca primero en la variable `GEMINI_API_KEY` y después en el archivo `~/.gemini_key`, que solo debe poder leer su dueño (`chmod 600 ~/.gemini_key`; el script avisa si los permisos están abiertos). No se imprime ni se pasa como argumento, para que no quede en el historial de la terminal.
+
+Cada quien necesita su propia llave. Nunca va en el repositorio ni en la Raspberry Pi mientras no tenga firewall y una contraseña nueva, porque quien entre a la Pi podría leerla.
+
+##### Cómo están escritas las preguntas
+
+Van en inglés, porque así son los ejemplos de Google, y cada una se escribe completa porque el modelo no ve el nombre con que la identificamos en el script. La redacción importa más que la resolución de la imagen:
+
+- Con "un tornillo en el *piso*" el modelo fallaba (0.18) cuando el tornillo estaba sobre una mesa, porque al fondo se veía el piso de verdad. Con "en la *superficie*" acertó (0.95). Subir la resolución no cambió nada.
+- "Obstáculo" se reescribió varias veces. Con la primera versión, una mochila pegada a la lente daba solo 0.42. La versión actual pregunta si algo sólido, como una caja, una mochila o una persona, llena gran parte de la vista cerca de la cámara. Una persona también cuenta como obstáculo, por decisión del equipo.
+
+Si se agrega una pregunta nueva, conviene probarla con fotos donde sí y donde no esté lo que se busca.
+
+##### Resultados con la cámara del robot
+
+Pruebas con la C920 y unas pocas fotos por caso, así que son un indicio y no una validación. Cada respuesta tardó entre 0.4 y 1.2 segundos, contando la red.
+
+| Peligro | Con el peligro | Sin el peligro |
+|---|---|---|
+| obstáculo | 0.89 a 0.91 (una mochila, una persona) | 0.08 a 0.14 |
+| persona | 0.93 | 0.08 a 0.11 |
+| pieza suelta | 0.94 y 0.95 (un tornillo a 20 y a unos 40 cm) | 0.11 a 0.18 |
+| derrame | 0.94 (un charco en el piso) | 0.10 a 0.14 |
+| llamas | 0.85 (video de fuego en un celular) | 0.06 a 0.10 |
+| humo | sin confirmar (0.67, dudoso) | 0.06 a 0.14 |
+
+Falta probar:
+
+- **Humo.** La primera foto no mostraba humo y la segunda tenía reflejos en la pantalla del celular y dedos sosteniéndolo. Hay que repetirla con un video de humo denso y sin fuego, con el celular apoyado.
+- **El juego `maquina`**, con una máquina o una luz de color de verdad.
+- **Derrame con otros líquidos** y **piezas distintas** a un tornillo.
+
+##### Para qué sirve y para qué no
+
+Se pensó como supervisor, no para manejar: tarda alrededor de un segundo por foto y no planea trayectorias, así que la distancia a los objetos sigue siendo trabajo de los ToF. La cámara aporta lo que los ToF no ven: personas, líquidos, piezas sueltas, humo y el estado de una máquina. En humo y llamas un falso negativo cuesta mucho más que una falsa alarma, así que si se usa en el robot conviene un umbral más bajo (alrededor de 0.5 o 0.6) para esas dos.
+
+Por ahora el nodo solo avisa. Lo que no está hecho: que publique un tópico como `/alerta_vision`, que mande un alto al árbitro cuando haya un peligro y que haga las preguntas de la máquina cuando llegue `/llegada`. Cada foto que se manda sale de la red hacia Google.
 
 ### Datos, registros y audio (`colmibot_datos`) - JuanPa
 
