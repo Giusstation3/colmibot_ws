@@ -1,11 +1,13 @@
 """Panel web de COLMIBOT: lanza la simulacion y manda ordenes con botones."""
 from collections import deque
+import csv
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 
@@ -24,13 +26,22 @@ ANSI = re.compile(r'\x1b\[[0-9;]*m')
 MAQUINAS = ('M-01', 'M-02', 'M-03')
 # Si alguno corre, es el robot real: el panel no mata nada
 ROBOT_REAL = 'puente_esp32|ronda_real|camara_opencv|camara.launch'
+# Lo que se vigila con el robot real
+NODOS = {
+    'puente': 'lib/colmibot_puente/puente_esp32',
+    'camara': 'lib/colmibot_camara/camara_opencv',
+    'video': 'lib/web_video_server/web_video_server',
+    'grabando': 'lib/colmibot_puente/grabar_ruta',
+    'ronda': 'lib/colmibot_puente/seguir_ruta',
+}
 
 
 class Panel:
-    """Estado de la simulacion lanzada desde el panel."""
+    """Simulacion lanzada desde el panel, o vista del robot real."""
 
-    def __init__(self, datos):
+    def __init__(self, datos, real=False):
         self.datos = datos
+        self.real = real
         self.candado = threading.RLock()
         self.urgente = threading.Event()  # se pidio "Detener todo"
         self.proc = None
@@ -55,7 +66,31 @@ class Panel:
         except OSError:
             return 0
 
+    def ruta_guardada(self):
+        """Maquinas marcadas en ronda.csv y cuando se guardo."""
+        archivo = os.path.join(self.datos, 'rutas', 'ronda.csv')
+        try:
+            with open(archivo, encoding='utf-8') as f:
+                codigos = [x['codigo'] for x in csv.DictReader(f)
+                           if x.get('codigo')]
+            hora = time.localtime(os.path.getmtime(archivo))
+        except OSError:
+            return [], ''
+        return codigos, time.strftime('%d/%m %H:%M', hora)
+
+    def estado_real(self):
+        vivos = self.procesos()
+        marcadas, fecha = self.ruta_guardada()
+        return {
+            'real': True, 'datos': self.datos, 'puntos': self.puntos_ruta(),
+            'marcadas': marcadas, 'fecha': fecha,
+            'nodos': {nombre: any(ruta in x for x in vivos)
+                      for nombre, ruta in NODOS.items()},
+        }
+
     def estado(self):
+        if self.real:
+            return self.estado_real()
         with self.candado:
             murio = self.proc is not None and self.proc.poll() is not None
             if murio and self.fase != 'cerrando':
@@ -313,7 +348,9 @@ def crear_manejador(panel, pagina):
 
         def do_POST(self):
             # El encabezado propio impide que otra pagina mande ordenes
-            if not self.local() or self.headers.get('X-Panel') != '1':
+            # Con el robot real no se acepta ninguna accion
+            if (panel.real or not self.local()
+                    or self.headers.get('X-Panel') != '1'):
                 self.responder(403, 'text/plain', b'no')
                 return
             largo = int(self.headers.get('Content-Length', 0))
@@ -336,11 +373,13 @@ def crear_manejador(panel, pagina):
 
 
 def main():
-    datos = os.path.expanduser(
-        os.environ.get('COLMIBOT_PANEL_DATOS') or '~/colmibot_panel_datos')
+    real = 'real' in sys.argv[1:]
+    variable, carpeta = (('COLMIBOT_DATOS', '~/colmibot_datos') if real else
+                         ('COLMIBOT_PANEL_DATOS', '~/colmibot_panel_datos'))
+    datos = os.path.expanduser(os.environ.get(variable) or carpeta)
     pagina = os.path.join(
         get_package_share_directory('panel_colmibot'), 'web', 'index.html')
-    panel = Panel(datos)
+    panel = Panel(datos, real)
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     panel.avance = Avance(datos)
     threading.Thread(target=escuchar, args=(panel.avance,),
@@ -351,6 +390,8 @@ def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     signal.signal(signal.SIGHUP, signal.default_int_handler)
     print(f'Panel en http://localhost:{PUERTO}  (datos en {datos})')
+    if real:
+        print('Modo robot real: solo mira, no arranca ni detiene nada.')
     print('Ctrl+C una vez para salir.', flush=True)
     try:
         servidor.serve_forever()
