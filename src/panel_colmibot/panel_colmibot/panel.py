@@ -100,13 +100,19 @@ class Panel:
         return time.time() - max(edades) if edades else None
 
     def estado_ronda(self, ronda):
-        """'en_curso', 'interrumpida' o None segun eventos.log y seguir_ruta.
+        """'en_curso', 'interrumpida' o None.
 
-        Una ronda sin FIN_RONDA solo sigue si el seguir_ruta que corre ya
-        estaba antes de que empezara; si no (apagon, reinicio), se corto.
+        Manda /en_ronda de seguir_ruta. Si no llega (version vieja), una
+        ronda sin FIN_RONDA solo sigue si el seguir_ruta que corre ya estaba
+        antes de que empezara; si no (apagon, reinicio), se corto.
         """
+        aviso = self.avance.estado_en_ronda() if self.avance else None
+        if aviso:
+            return 'en_curso'
         if not ronda['ronda'] or ronda['terminada']:
             return None
+        if aviso is False:
+            return 'interrumpida'
         try:
             inicio = datetime.strptime(ronda['ronda'],
                                        '%Y-%m-%d_%H-%M-%S').timestamp()
@@ -125,6 +131,8 @@ class Panel:
             self.aviso = 'grabar_ruta no responde: no se manda nada.'
         elif orden == 'empezar' and not a.control():
             self.aviso = 'Conecta el control: sin el no se puede manejar.'
+        elif orden == 'empezar' and a.estado_en_ronda():
+            self.aviso = 'Va una ronda: no se graba (sobrescribiria la ruta).'
         elif orden == 'empezar' and not a.hay_odom():
             self.aviso = 'No llega /odom: no se graba.'
         elif grabando == (orden == 'empezar'):

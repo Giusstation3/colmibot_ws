@@ -55,11 +55,13 @@ ros2 topic pub --once /maquina_objetivo std_msgs/msg/String "data: 'RONDA'"
 
 ## Grabar una ruta
 
-`ronda_real` y `ronda_sim` ya traen `grabar_ruta`; no hay que abrir otro. Está quieto hasta que se presiona **X** (`boton_grabar`, 2) o llega `empezar` por `/orden_grabar` (lo manda el panel cuando no hay control). Otra vez X, o `terminar`, guarda la ruta. Avisa por `/grabando` (true o false, cada 0.5 s).
+`ronda_real` y `ronda_sim` ya traen `grabar_ruta`; no hay que abrir otro. Está quieto hasta que se presiona **X** (`boton_grabar`, 2) o llega `empezar` por `/orden_grabar` (lo manda el panel cuando no hay control). Otra vez X, o `terminar`, guarda la ruta. Avisa por `/grabando` (true o false, cada 0.5 s). **No empieza mientras va una RONDA** (`/en_ronda`, lo publica `seguir_ruta`): un X a media ronda no sobrescribe la ruta.
+
+En el robot real `arbitro` arranca en paro y el paro también bloquea LB. Para grabar: **B** libera el paro → **X** empieza → mantener **LB** y manejar → **X** termina.
 
 Manejar desde el inicio con L1 presionado y detenerse frente a cada máquina hasta que salga `Maquina M-0X`. **Al empezar, `grabar_ruta` sobrescribe `rutas/ronda.csv`**; antes guarda la anterior como `rutas/ronda_FECHA.csv` si tenía varios puntos. Sin `/odom` no empieza.
 
-**Iniciar la ronda.** Con **Y** (`boton_iniciar` de `seguir_ruta`, 3) o con `RONDA` en `/maquina_objetivo`. Y se ignora mientras se graba o si ya va una ronda. En el robot real, `arbitro` arranca en paro (`paro_inicial`): B o `liberar` en `/orden_paro` lo liberan. Con `vigilar_panel` (solo `ronda_real`), si no llega `/joy` ni `/panel_vivo` durante `tiempo_panel` (0.75 s) activa el paro: sin control, el robot solo se mueve con la página del panel abierta.
+**Iniciar la ronda.** Con **Y** (`boton_iniciar` de `seguir_ruta`, 3) o con `RONDA` en `/maquina_objetivo`. Y se ignora mientras se graba o si ya va una ronda. `seguir_ruta` avisa por `/en_ronda` (true o false, cada 0.5 s y al cambiar). En el robot real, `arbitro` arranca en paro (`paro_inicial`): B o `liberar` en `/orden_paro` lo liberan. Con `vigilar_panel` (solo `ronda_real`), si no llega `/joy` ni `/panel_vivo` durante `tiempo_panel` (0.75 s) activa el paro: sin control, el robot solo se mueve con la página del panel abierta.
 
 Para manejar con un script hay que apagar `seguir_ruta` y publicar en `/cmd_vel_auto`: `seguir_ruta` publica ceros ahí a 20 Hz todo el tiempo.
 

@@ -224,13 +224,16 @@ function pintarReal(e) {
   $('parar_real').classList.toggle('activo', e.paro === true);
   $('txt_paro').textContent = e.paro ? 'Paro activo' : 'Detener';
   $('pista_control').replaceChildren(...(e.control ?
-    ['También desde el control: ', boton('X', 'bx'), ' graba ', boton('Y', 'by'), ' ronda ', boton('B', 'bb'), ' paro'] :
+    ['Para grabar: ', boton('B', 'bb'), ' libera el paro → ', boton('X', 'bx'), ' graba → mantén ', boton('LB', 'lb'), ' y maneja → ', boton('X', 'bx'), ' termina. ',
+      boton('Y', 'by'), ' inicia la ronda; ', boton('B', 'bb'), ' es el paro. Durante la ronda no se graba.'] :
     ['Sin control: puedes iniciar la ronda y detener, pero no grabar (no se puede manejar).']));
   const enMarcha = e.en_ronda && e.paro === false;
   $('fase').textContent = grabando ? 'Grabando ruta' : enMarcha ? 'Ronda en curso' :
     e.en_ronda ? 'Ronda en pausa (paro)' :
     n.puente ? 'Robot encendido' : n.camara || n.video ? 'Solo cámara' : 'Robot apagado';
-  $('mensaje').textContent = (grabando ? 'Maneja con el control: la ruta se guarda sola. ' : '') + e.aviso;
+  $('mensaje').textContent = (grabando ? (e.paro ?
+    'Paro activo: presiona B para poder manejar. ' :
+    'Maneja con LB y la palanca: la ruta se guarda sola. ') : '') + e.aviso;
   $('nodos').textContent = [['Puente ESP32', n.puente], ['Cámara', n.camara],
     ['Video', n.video], ['Nodo grabar_ruta', n.grabando], ['Nodo seguir_ruta', n.ronda],
     ['Lector de códigos', n.lector], ['Control', e.control]]

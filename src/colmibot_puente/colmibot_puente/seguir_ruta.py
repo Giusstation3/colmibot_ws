@@ -5,6 +5,7 @@ Ordenes por /maquina_objetivo: un codigo de la ruta (p. ej. M-02) lleva
 al robot a esa maquina; RONDA recorre la ruta completa con una espera en
 cada maquina. Publica la velocidad en /cmd_vel_auto para el arbitro.
 El boton boton_iniciar del control manda la orden RONDA.
+Avisa por /en_ronda si va una RONDA (grabar_ruta no graba mientras tanto).
 """
 import math
 import os
@@ -136,6 +137,9 @@ class SeguirRuta(Node):
         self.create_subscription(Joy, '/joy', self.joy_cb, 10)
         self.create_subscription(Bool, '/grabando',
                                  self.grabando_cb, 10)
+        # Si va una RONDA: grabar_ruta no empieza a grabar mientras tanto
+        self.pub_ronda = self.create_publisher(Bool, '/en_ronda', 10)
+        self.timer_ronda = self.create_timer(0.5, self.avisar_ronda)
         # Aviso de llegada (codigo de la maquina), para las fotos
         self.pub_llegada = self.create_publisher(String, '/llegada', 10)
         self.create_subscription(LaserScan, '/tof/frontal', self.tof_cb, 10)
@@ -147,6 +151,9 @@ class SeguirRuta(Node):
         self.timer_ = self.create_timer(1.0 / p('frecuencia').value,
                                         self.control)
         self.get_logger().info(f'Seguir ruta listo: {self.archivo}')
+
+    def avisar_ronda(self):
+        self.pub_ronda.publish(Bool(data=self.ronda))
 
     def angulo(self, a):
         # Deja el angulo entre -pi y pi
@@ -206,6 +213,7 @@ class SeguirRuta(Node):
                                'quieto hasta una orden nueva')
         if self.ronda:
             self.ronda = False
+            self.avisar_ronda()
             finalizar_ronda()
 
     def obstaculo(self):
@@ -373,6 +381,7 @@ class SeguirRuta(Node):
             self.get_logger().info('Ronda interrumpida por orden nueva')
             finalizar_ronda()
             self.ronda = False
+            self.avisar_ronda()
         reanudar_registros()  # orden nueva: los nodos vuelven a atender
         self.ruta = ruta
 
@@ -395,6 +404,7 @@ class SeguirRuta(Node):
             for n in range(len(paradas) - 1):
                 self.tramos.append(self.tramo(paradas[n], paradas[n + 1]))
             self.ronda = True
+            self.avisar_ronda()
             iniciar_ronda()
         else:
             self.tramos = [self.tramo(actual, codigos.index(orden))]
@@ -449,6 +459,7 @@ class SeguirRuta(Node):
         self.fase = 'quieto'
         if self.ronda:
             self.ronda = False
+            self.avisar_ronda()
             finalizar_ronda()
             self.get_logger().info('Ronda terminada')
 

@@ -32,6 +32,8 @@ class Avance(Node):
         self.paro = None  # lo avisa arbitro cada 0.5 s
         self.hora_paro = None
         self.hora_pagina = None  # ultima consulta de la pagina
+        self.en_ronda = None  # lo avisa seguir_ruta cada 0.5 s
+        self.hora_ronda = None
         self.reiniciar()
         self.create_subscription(Odometry, '/odom' if real else '/odom_giro',
                                  self.odom_cb, 10)
@@ -43,6 +45,7 @@ class Avance(Node):
             self.create_subscription(Bool, '/grabando', self.grabando_cb, 10)
             self.create_subscription(Joy, '/joy', self.joy_cb, 10)
             self.create_subscription(Bool, '/paro', self.paro_cb, 10)
+            self.create_subscription(Bool, '/en_ronda', self.en_ronda_cb, 10)
             # Ordenes del panel real
             self.pub_grabar = self.create_publisher(String, '/orden_grabar',
                                                     10)
@@ -82,6 +85,16 @@ class Avance(Node):
     def paro_cb(self, msg):
         self.paro = msg.data
         self.hora_paro = time.monotonic()
+
+    def en_ronda_cb(self, msg):
+        self.en_ronda = msg.data
+        self.hora_ronda = time.monotonic()
+
+    def estado_en_ronda(self):
+        """True o False segun /en_ronda; None si seguir_ruta no lo avisa."""
+        if not self.reciente(self.hora_ronda, GRABANDO):
+            return None
+        return self.en_ronda
 
     def consulta(self):
         """La pagina pidio el estado: sigue abierta."""

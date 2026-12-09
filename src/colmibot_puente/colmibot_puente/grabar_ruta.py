@@ -4,7 +4,8 @@ Graba la ruta de la ronda mientras el operador maneja el COLMIBOT.
 La grabacion empieza y termina con un boton del control (boton_grabar)
 o con /orden_grabar ('empezar' o 'terminar', lo manda el panel cuando no
 hay control); mientras tanto no toca el archivo. Avisa si esta grabando
-por /grabando.
+por /grabando. No empieza mientras seguir_ruta avise /en_ronda: un X a
+media ronda no sobrescribe la ruta.
 
 Guarda la pose de /odom cada cierta distancia o giro y marca el punto de
 cada maquina cuando llega /codigo_detectado, junto con el rayo central
@@ -55,6 +56,8 @@ class GrabarRuta(Node):
         self.derecha = None  # rayo central del ToF derecho (m)
         self.grabando = False
         self.boton_ant = False  # para detectar el flanco de subida
+        self.en_ronda = False  # lo avisa seguir_ruta cada 0.5 s
+        self.hora_ronda = None
 
         self.declare_parameter('topico_odom', '/odom')
         self.create_subscription(
@@ -69,6 +72,7 @@ class GrabarRuta(Node):
                                  self.tof_der_cb, 10)
         self.create_subscription(Joy, '/joy', self.joy_cb, 10)
         self.create_subscription(String, '/orden_grabar', self.orden_cb, 10)
+        self.create_subscription(Bool, '/en_ronda', self.en_ronda_cb, 10)
         self.pub_grabando = self.create_publisher(Bool, '/grabando', 10)
         self.timer_ = self.create_timer(0.5, self.avisar)
         self.get_logger().info(
@@ -91,6 +95,15 @@ class GrabarRuta(Node):
                 self.empezar()
         self.boton_ant = presionado
 
+    def en_ronda_cb(self, msg):
+        self.en_ronda = msg.data
+        self.hora_ronda = time.monotonic()
+
+    def ronda_activa(self):
+        # Solo cuenta un aviso reciente: si seguir_ruta se cae, no bloquea
+        return (self.en_ronda and self.hora_ronda is not None
+                and time.monotonic() - self.hora_ronda < 2.0)
+
     def orden_cb(self, msg):
         orden = msg.data.strip().lower()
         if orden == 'empezar' and not self.grabando:
@@ -99,6 +112,9 @@ class GrabarRuta(Node):
             self.terminar()
 
     def empezar(self):
+        if self.ronda_activa():
+            self.get_logger().warn('No se graba: va una ronda')
+            return
         if self.pose is None:
             self.get_logger().warn('No se graba: todavia no llega /odom')
             return

@@ -28,7 +28,9 @@ ros2 run panel_colmibot panel real
 
 El panel no mueve el robot ni arranca sus nodos. Muestra qué nodos están encendidos, la grabación, la ruta guardada con su mapa a escala, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
 
-Usa el `grabar_ruta` que ya trae `ronda_real`; el panel no abre otro. El estado de la grabación sale de `/grabando`, y "Control" indica si llega `/joy`.
+Usa el `grabar_ruta` que ya trae `ronda_real`; el panel no abre otro. El estado de la grabación sale de `/grabando`, el de la ronda de `/en_ronda` (si no llega, de `eventos.log`: una ronda cortada por un apagón sale como "interrumpida"), y "Control" indica si llega `/joy`. Durante una ronda no se graba.
+
+Para grabar con el control: **B** libera el paro (el paro también bloquea LB) → **X** → mantener **LB** y manejar → **X**. Si se graba con el paro activo, el panel lo avisa.
 
 | | Con control | Sin control |
 |---|---|---|
