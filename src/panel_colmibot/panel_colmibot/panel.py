@@ -1,6 +1,7 @@
 """Panel web de COLMIBOT: lanza la simulacion y manda ordenes con botones."""
 from collections import deque
 import csv
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -14,7 +15,6 @@ import time
 from ament_index_python.packages import get_package_share_directory
 from panel_colmibot import evidencia
 from panel_colmibot.avance import Avance, escuchar
-from panel_colmibot.grabacion import Grabacion
 import rclpy
 from rclpy.signals import SignalHandlerOptions
 
@@ -45,7 +45,7 @@ class Panel:
     def __init__(self, datos, real=False):
         self.datos = datos
         self.real = real
-        self.grabacion = Grabacion(datos)
+        self.aviso = ''  # ultimo aviso del panel real
         self.candado = threading.RLock()
         self.urgente = threading.Event()  # se pidio "Detener todo"
         self.proc = None
@@ -87,20 +87,102 @@ class Panel:
         return {nombre: any(ruta in x for x in vivos)
                 for nombre, ruta in NODOS.items()}
 
-    def grabar_ruta(self):
-        hay_odom = bool(self.avance) and self.avance.hay_odom()
-        self.grabacion.iniciar(self.nodos(), hay_odom)
+    def seguir_desde(self):
+        """Hora (epoch) en que arranco seguir_ruta; None si no corre."""
+        res = subprocess.run(['pgrep', '-f', NODOS['ronda']],
+                             capture_output=True, text=True)
+        edades = []
+        for pid in res.stdout.split():
+            ps = subprocess.run(['ps', '-o', 'etimes=', '-p', pid],
+                                capture_output=True, text=True)
+            if ps.stdout.strip().isdigit():
+                edades.append(int(ps.stdout))
+        return time.time() - max(edades) if edades else None
+
+    def estado_ronda(self, ronda):
+        """'en_curso', 'interrumpida' o None.
+
+        Manda /en_ronda de seguir_ruta. Si no llega (version vieja), una
+        ronda sin FIN_RONDA solo sigue si el seguir_ruta que corre ya estaba
+        antes de que empezara; si no (apagon, reinicio), se corto.
+        """
+        aviso = self.avance.estado_en_ronda() if self.avance else None
+        if aviso:
+            return 'en_curso'
+        if not ronda['ronda'] or ronda['terminada']:
+            return None
+        if aviso is False:
+            return 'interrumpida'
+        try:
+            inicio = datetime.strptime(ronda['ronda'],
+                                       '%Y-%m-%d_%H-%M-%S').timestamp()
+        except ValueError:
+            return 'interrumpida'
+        desde = self.seguir_desde()
+        if desde is None or desde > inicio + 2:  # 2 s de margen
+            return 'interrumpida'
+        return 'en_curso'
+
+    def grabar(self, orden):
+        """Empieza o termina la grabacion del grabar_ruta del servicio."""
+        a = self.avance
+        grabando = a.estado_grabacion() if a else None
+        if grabando is None:
+            self.aviso = 'grabar_ruta no responde: no se manda nada.'
+        elif orden == 'empezar' and not a.control():
+            self.aviso = 'Conecta el control: sin el no se puede manejar.'
+        elif orden == 'empezar' and a.estado_en_ronda():
+            self.aviso = 'Va una ronda: no se graba (sobrescribiria la ruta).'
+        elif orden == 'empezar' and not a.hay_odom():
+            self.aviso = 'No llega /odom: no se graba.'
+        elif grabando == (orden == 'empezar'):
+            self.aviso = ('Ya esta grabando.' if grabando
+                          else 'No se esta grabando.')
+        else:
+            a.ordenar_grabacion(orden)
+            self.aviso = ('Grabando: la ruta anterior se guarda con la fecha.'
+                          if orden == 'empezar' else 'Ruta guardada.')
+
+    def ronda(self):
+        """Inicia la ronda: manda RONDA y libera el paro."""
+        a = self.avance
+        if a.estado_paro() is None:
+            self.aviso = ('arbitro no avisa /paro (servicio sin actualizar): '
+                          'no se inicia desde el panel.')
+        elif a.estado_grabacion():
+            self.aviso = 'Se esta grabando: termina la grabacion primero.'
+        elif not a.hay_odom():
+            self.aviso = 'No llega /odom: no se inicia la ronda.'
+        elif not self.puntos_ruta():
+            self.aviso = 'No hay ruta grabada.'
+        else:
+            a.iniciar_ronda()
+            self.aviso = 'Ronda iniciada. Detener activa el paro.'
+
+    def parar(self):
+        if self.avance.estado_paro() is None:
+            self.aviso = 'arbitro no avisa /paro: usa B en el control.'
+            return
+        self.avance.ordenar_paro('parar')
+        self.aviso = 'Paro activado.'
 
     def estado_real(self):
         marcadas, fecha = self.ruta_guardada()
-        if self.avance:
-            self.avance.refrescar()
+        a = self.avance
+        if a:
+            a.refrescar()
+            a.consulta()  # la pagina sigue abierta: late /panel_vivo
+        ronda = self.estado_ronda(evidencia.ultima_ronda(self.datos))
         return {
             'real': True, 'datos': self.datos, 'puntos': self.puntos_ruta(),
             'marcadas': marcadas, 'fecha': fecha,
-            'avance': self.avance and self.avance.resumen(),
-            'nodos': self.nodos(), 'propia': self.grabacion.propia(),
-            'aviso': self.grabacion.mensaje,
+            'avance': a and a.resumen(), 'nodos': self.nodos(),
+            'grabando': a.estado_grabacion() if a else None,
+            'control': bool(a) and a.control(),
+            'paro': a.estado_paro() if a else None,
+            'en_ronda': ronda == 'en_curso',
+            'interrumpida': ronda == 'interrumpida',
+            'aviso': self.aviso,
         }
 
     def estado(self):
@@ -369,14 +451,20 @@ def crear_manejador(panel, pagina):
             largo = int(self.headers.get('Content-Length', 0))
             datos = json.loads(self.rfile.read(largo) or b'{}')
             accion = datos.get('accion')
-            # Con el robot real solo se acepta grabar la ruta
-            if panel.real != (accion in ('grabar_ruta', 'terminar_ruta')):
+            # Acciones del robot real y de la simulacion, sin mezclarse
+            reales = ('grabar_ruta', 'terminar_ruta', 'ronda_real',
+                      'parar_robot')
+            if panel.real != (accion in reales):
                 self.responder(403, 'text/plain', b'no')
                 return
             if accion == 'grabar_ruta':
-                panel.grabar_ruta()
+                panel.grabar('empezar')
             elif accion == 'terminar_ruta':
-                panel.grabacion.terminar()
+                panel.grabar('terminar')
+            elif accion == 'ronda_real':
+                panel.ronda()
+            elif accion == 'parar_robot':
+                panel.parar()
             elif accion == 'revisar':
                 panel.revisar()
             elif accion == 'lanzar':
@@ -413,7 +501,8 @@ def main():
     signal.signal(signal.SIGHUP, signal.default_int_handler)
     print(f'Panel en http://localhost:{PUERTO}  (datos en {datos})')
     if real:
-        print('Modo robot real: no mueve el robot; solo puede grabar la ruta.')
+        print('Modo robot real: graba la ruta, inicia la ronda y activa el '
+              'paro. Detener no es un paro fisico: el boton B si.')
     print('Ctrl+C una vez para salir.', flush=True)
     try:
         servidor.serve_forever()
@@ -423,7 +512,6 @@ def main():
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         panel.fase = 'cerrando'
         panel.cerrar_launch()
-        panel.grabacion.terminar()
         servidor.server_close()
         rclpy.try_shutdown()
         hilo.join(timeout=5)  # no salir con el hilo aun dentro de ROS

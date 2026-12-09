@@ -28,11 +28,23 @@ ros2 run panel_colmibot panel real
 
 El panel no mueve el robot ni arranca sus nodos. Muestra qué nodos están encendidos, la grabación, la ruta guardada con su mapa a escala, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
 
-**Grabar ruta** lanza `grabar_ruta`; el robot se maneja con el control (mantener LB; B es el paro). Antes de empezar guarda una copia de la ruta anterior (`rutas/ronda_FECHA.csv`; para recuperarla, copiarla sobre `ronda.csv`). No graba si no llega `/odom`. Para marcar máquinas debe estar encendido `lector_codigos`. **Terminar grabación** cierra el nodo; salir del panel también.
+Usa el `grabar_ruta` que ya trae `ronda_real`; el panel no abre otro. El estado de la grabación sale de `/grabando`, el de la ronda de `/en_ronda` (si no llega, de `eventos.log`: una ronda cortada por un apagón sale como "interrumpida"), y "Control" indica si llega `/joy`. Durante una ronda no se graba.
+
+Para grabar con el control: **B** libera el paro (el paro también bloquea LB) → **X** → mantener **LB** y manejar → **X**. Si se graba con el paro activo, el panel lo avisa.
+
+| | Con control | Sin control |
+|---|---|---|
+| **Grabar ruta** (`/orden_grabar`) | X o el botón | Bloqueado: no se puede manejar |
+| **Iniciar ronda** (`RONDA` en `/maquina_objetivo` y `liberar` en `/orden_paro`) | Y o el botón | El botón, con confirmación |
+| **Detener** (`parar` en `/orden_paro`) | B o el botón | El botón |
+
+**Hombre muerto.** Mientras la página consulta el estado, el panel publica `/panel_vivo`. Con `vigilar_panel` (lo pone `ronda_real`), `arbitro` activa el paro si no llega `/joy` ni `/panel_vivo`: si se cierra la página, se cae el túnel o el panel, el robot se detiene en unos 2 s (medido en simulación: la página consulta cada 0.5 s, el panel deja de latir a 1 s y `arbitro` espera 0.75 s). Al volver la página el paro sigue activo. **Detener no es un paro de emergencia físico**; con control, B. Si `arbitro` no publica `/paro` (versión vieja), el panel no inicia la ronda ni detiene.
+
+`grabar_ruta` guarda la ruta anterior como `rutas/ronda_FECHA.csv` (para recuperarla, copiarla sobre `ronda.csv`). No graba si no llega `/odom`. Para marcar máquinas debe estar encendido `lector_codigos`. Salir del panel no detiene la grabación.
 
 ### Desde otra computadora
 
-Todavía sin probar en la Raspberry. Entrar con un túnel y, en esa sesión, arrancar el panel:
+Entrar con un túnel y, en esa sesión, arrancar el panel:
 
 ```bash
 ssh -L 8765:localhost:8765 -L 8080:localhost:8080 colmibot@colmibot-desk.local

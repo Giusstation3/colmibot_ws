@@ -30,6 +30,18 @@ svg{background:#f9fafb;border-radius:8px}
 pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .peligro{background:#b42318;color:#fff;font-weight:600}
 .tarjeta{flex:1 1 250px;display:flex;flex-direction:column;gap:8px;border:1px solid #d1d5db;border-radius:8px;padding:10px}
+.boton{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;font-weight:800;font-size:15px;color:#fff;box-shadow:inset 0 -3px 0 rgba(0,0,0,.25),0 1px 3px rgba(0,0,0,.3);flex:none}
+.bx{background:#1e6fe8}.by{background:#f5b800;color:#111827}.bb{background:#e0302a}.ba{background:#1fa64a}
+.lb{width:auto;padding:0 10px;border-radius:8px;background:#374151;font-size:13px}
+.mando{display:flex;align-items:center;gap:10px;justify-content:flex-start;font-weight:600;border-width:2px}
+.mando:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(0,0,0,.15)}
+.mando.mx:not(:disabled){border-color:#1e6fe8}.mando.my:not(:disabled){border-color:#f5b800}.mando.mb:not(:disabled){border-color:#e0302a}
+.mando.mx.activo{background:#1e6fe8;color:#fff}.mando.mb.activo{background:#e0302a;color:#fff}
+#chip{align-self:flex-start;padding:4px 12px;border-radius:999px;font-weight:700;font-size:13px;letter-spacing:.04em}
+#chip.si{background:#dcfce7;color:#166534;box-shadow:0 0 10px #22c55e88}
+#chip.no{background:#e5e7eb;color:#4b5563}
+.pista{font-size:13px;color:#4b5563;line-height:2.2}
+.pista .boton{vertical-align:middle;margin:0 2px}
 .tarjeta audio,.tarjeta img,.tarjeta video{width:100%;border-radius:6px}
 </style>
 </head>
@@ -62,10 +74,17 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <section id="tablero" style="flex:1 1 260px" hidden>
 <h2>Robot real</h2>
 <div id="nodos" style="white-space:pre-line;line-height:1.8"></div>
-<button class="verde" id="ruta_nueva">Grabar ruta</button>
+<h2>Controles</h2>
+<span id="chip" class="no">SIN CONTROL</span>
+<strong id="grabacion"></strong>
+<button class="mando mx" id="ruta_nueva"><span class="boton bx">X</span><span id="txt_grabar">Grabar ruta</span></button>
+<button class="mando my" id="ronda_real"><span class="boton by">Y</span><span>Iniciar ronda</span></button>
+<button class="mando mb" id="parar_real"><span class="boton bb">B</span><span id="txt_paro">Detener</span></button>
+<span class="pista" id="pista_control"></span>
+<span class="pista">Mantén <span class="boton lb">LB</span> y mueve la palanca para manejar.</span>
 <h2>Ruta guardada</h2>
 <span id="guardada" style="white-space:pre-line;overflow-wrap:anywhere"></span>
-<span>El panel no mueve el robot. Para grabar, maneja manteniendo LB; B es el paro.</span>
+<span><b>Detener</b> no es un paro de emergencia físico: si tienes el control, usa <span class="boton bb" style="width:20px;height:20px;font-size:11px">B</span>. Sin control, el robot se detiene solo si cierras esta página o se pierde la conexión.</span>
 </section>
 <section style="flex:999 1 460px;min-width:0">
 <div id="fase">Conectando...</div>
@@ -119,7 +138,9 @@ function marcar() {
 }
 let fase = 'apagado';
 let esReal = false;
-let grabandoAqui = false;
+let grabandoReal = false;
+let paroReal = null;
+let interrumpida = false;
 
 function enviar(datos) {
   fetch('/accion', {method: 'POST', headers: {'X-Panel': '1'},
@@ -166,6 +187,13 @@ function mapaReal(a, enRonda) {
   $('lleno').style.width = a.pct + '%';
 }
 
+function boton(letra, clase) {
+  const b = document.createElement('span');
+  b.className = 'boton ' + clase;
+  b.textContent = letra;
+  return b;
+}
+
 function pintarReal(e) {
   if (!esReal) {
     esReal = true;
@@ -176,21 +204,44 @@ function pintarReal(e) {
     revisarEvidencia();
   }
   const n = e.nodos;
-  const grabando = n.grabando || e.propia;
-  grabandoAqui = e.propia;
-  $('ruta_nueva').textContent = e.propia ? 'Terminar grabación' : 'Grabar ruta';
-  $('ruta_nueva').disabled = n.grabando && !e.propia;
-  $('fase').textContent = grabando ? 'Grabando ruta' : n.ronda ? 'Modo ronda' :
+  // e.grabando: lo que avisa grabar_ruta por /grabando (null si no avisa)
+  const grabando = e.grabando === true;
+  grabandoReal = grabando;
+  paroReal = e.paro;
+  interrumpida = e.interrumpida;
+  $('chip').textContent = e.control ? 'CONTROL CONECTADO' : 'SIN CONTROL';
+  $('chip').className = e.control ? 'si' : 'no';
+  $('grabacion').textContent = 'Grabación: ' + (e.grabando === null ?
+    'sin aviso de grabar_ruta' : grabando ? 'grabando' : 'detenida') +
+    ' · Paro: ' + (e.paro === null ? 'sin aviso del árbitro' : e.paro ? 'activo' : 'liberado');
+  // Grabar: solo con control (sin el no se puede manejar). Terminar, siempre
+  $('txt_grabar').textContent = grabando ? 'Terminar grabación' : 'Grabar ruta';
+  $('ruta_nueva').classList.toggle('activo', grabando);
+  $('ruta_nueva').disabled = e.grabando === null ||
+    (!grabando && (!e.control || e.en_ronda));
+  $('ronda_real').disabled = e.paro === null || e.grabando !== false || !e.puntos;
+  $('parar_real').disabled = e.paro === null;
+  $('parar_real').classList.toggle('activo', e.paro === true);
+  $('txt_paro').textContent = e.paro ? 'Paro activo' : 'Detener';
+  $('pista_control').replaceChildren(...(e.control ?
+    ['Para grabar: ', boton('B', 'bb'), ' libera el paro → ', boton('X', 'bx'), ' graba → mantén ', boton('LB', 'lb'), ' y maneja → ', boton('X', 'bx'), ' termina. ',
+      boton('Y', 'by'), ' inicia la ronda; ', boton('B', 'bb'), ' es el paro. Durante la ronda no se graba.'] :
+    ['Sin control: puedes iniciar la ronda y detener, pero no grabar (no se puede manejar).']));
+  const enMarcha = e.en_ronda && e.paro === false;
+  $('fase').textContent = grabando ? 'Grabando ruta' : enMarcha ? 'Ronda en curso' :
+    e.en_ronda ? 'Ronda en pausa (paro)' :
     n.puente ? 'Robot encendido' : n.camara || n.video ? 'Solo cámara' : 'Robot apagado';
-  $('mensaje').textContent = (grabando ? 'Maneja con el control: la ruta se guarda sola. ' : '') + e.aviso;
+  $('mensaje').textContent = (grabando ? (e.paro ?
+    'Paro activo: presiona B para poder manejar. ' :
+    'Maneja con LB y la palanca: la ruta se guarda sola. ') : '') + e.aviso;
   $('nodos').textContent = [['Puente ESP32', n.puente], ['Cámara', n.camara],
-    ['Video', n.video], ['Grabación de ruta', n.grabando], ['Seguir ruta', n.ronda],
-    ['Lector de códigos', n.lector], ['Control', n.control]]
+    ['Video', n.video], ['Nodo grabar_ruta', n.grabando], ['Nodo seguir_ruta', n.ronda],
+    ['Lector de códigos', n.lector], ['Control', e.control]]
     .map(([texto, vivo]) => texto + ': ' + (vivo ? 'encendido' : 'apagado')).join('\n');
   $('guardada').textContent = !e.puntos ? 'Sin ruta en ' + e.datos :
     e.puntos + ' puntos · ' + e.fecha + '\nMáquinas: ' +
     (e.marcadas.join(', ') || 'ninguna') + '\n' + e.datos;
-  if (e.avance) mapaReal(e.avance, n.ronda && !grabando);
+  if (e.avance) mapaReal(e.avance, e.en_ronda && !grabando);
   camara(n.video);
 }
 
@@ -253,12 +304,18 @@ function consultar() {
 }
 
 $('ruta_nueva').onclick = () => {
-  if (grabandoAqui) {
+  if (grabandoReal) {
     enviar({accion: 'terminar_ruta'});
   } else if (confirm('Se va a reemplazar la ruta actual (se guarda una copia). ¿Empezar a grabar?')) {
     enviar({accion: 'grabar_ruta'});
   }
 };
+$('ronda_real').onclick = () => {
+  if (confirm('El robot se va a mover solo. ¿Está en el piso, con espacio y lejos de orillas?')) {
+    enviar({accion: 'ronda_real'});
+  }
+};
+$('parar_real').onclick = () => enviar({accion: 'parar_robot'});
 $('revisar').onclick = () => enviar({accion: 'revisar'});
 $('detener').onclick = () => enviar({accion: 'detener'});
 $('lanzar').onclick = () => enviar(fase === 'apagado' ?
@@ -314,7 +371,8 @@ function tarjeta(codigo, d) {
 
 function evidencia(e) {
   $('ronda').textContent = !e.ronda ? 'Todavía no hay rondas.' :
-    'Ronda ' + e.ronda + (e.terminada ? ' (terminada)' : ' (en curso)');
+    'Ronda ' + e.ronda + (e.terminada ? ' (terminada)' :
+      esReal && interrumpida ? ' (interrumpida: no terminó, se reinició el robot)' : ' (en curso)');
   const lista = $('maquinas');
   const codigos = Object.keys(e.maquinas);
   while (lista.children.length > codigos.length) lista.lastChild.remove();
@@ -348,8 +406,12 @@ function revisarEvidencia() {
 
 revisarEvidencia();
 setInterval(revisarEvidencia, 2000);
-consultar();
-setInterval(consultar, 1000);
+// Con el robot real cada 0.5 s: de esto depende el hombre muerto
+function ciclo() {
+  consultar();
+  setTimeout(ciclo, esReal ? 500 : 1000);
+}
+ciclo();
 </script>
 </body>
 </html>
