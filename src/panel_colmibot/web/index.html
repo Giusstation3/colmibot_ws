@@ -27,6 +27,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
 svg{background:#f9fafb;border-radius:8px}
 #ruta{overflow-wrap:anywhere}
 pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.tarjeta{flex:1 1 250px;display:flex;flex-direction:column;gap:8px;border:1px solid #d1d5db;border-radius:8px;padding:10px}
+.tarjeta audio,.tarjeta img,.tarjeta video{width:100%;border-radius:6px}
 </style>
 </head>
 <body>
@@ -82,6 +84,13 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <h2>Salida</h2>
 <pre id="salida"></pre>
 </section>
+<section style="flex:1 1 100%;min-width:0">
+<h2>Evidencia de la última ronda</h2>
+<span id="ronda">Todavía no hay rondas.</span>
+<div id="maquinas" class="fila" style="flex-wrap:wrap;align-items:flex-start"></div>
+<h2>Eventos</h2>
+<pre id="eventos"></pre>
+</section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -89,6 +98,12 @@ const destinos = document.querySelectorAll('[data-destino]');
 const NOMBRES = {apagado: 'Apagada', arrancando: 'Arrancando', listo: 'Lista',
   enviando: 'Enviando orden', recorriendo: 'En recorrido', cerrando: 'Cerrando'};
 let modo = 'grabar';
+let aMano = false;
+
+function marcar() {
+  $('grabar').className = modo === 'grabar' ? 'elegido' : '';
+  $('detectar').className = modo === 'detectar' ? 'elegido' : '';
+}
 let fase = 'apagado';
 
 function enviar(datos) {
@@ -106,6 +121,14 @@ function pintar(e) {
   $('lanzar').textContent = apagado ? 'Lanzar simulación' : 'Cerrar simulación';
   $('lanzar').disabled = e.fase === 'cerrando';
   $('grabar').disabled = $('detectar').disabled = !apagado;
+  // Abierta: el modo real. Apagada: Detectar si ya hay lineas base
+  if (e.modo) {
+    modo = e.modo;
+    aMano = false;
+  } else if (!aMano) {
+    modo = e.bases ? 'detectar' : 'grabar';
+  }
+  marcar();
   destinos.forEach((b) => {
     b.disabled = e.fase !== 'listo' || (b.dataset.destino === 'RONDA' && e.usada);
   });
@@ -155,13 +178,81 @@ $('lanzar').onclick = () => enviar(fase === 'apagado' ?
 ['grabar', 'detectar'].forEach((id) => {
   $(id).onclick = () => {
     modo = id;
-    $('grabar').className = id === 'grabar' ? 'elegido' : '';
-    $('detectar').className = id === 'detectar' ? 'elegido' : '';
+    aMano = true;
+    marcar();
   };
 });
 destinos.forEach((b) => {
   b.onclick = () => enviar({accion: 'ordenar', destino: b.dataset.destino});
 });
+function nuevo(etiqueta, texto) {
+  const x = document.createElement(etiqueta);
+  if (texto) x.textContent = texto;
+  return x;
+}
+
+function tarjeta(codigo, d) {
+  const caja = nuevo('div');
+  caja.className = 'tarjeta';
+  caja.append(nuevo('h2', codigo),
+    nuevo('span', d.llegada ? 'Llegada: ' + d.llegada : 'Sin llegada'));
+  const url = (r) => '/archivo?ruta=' + encodeURIComponent(r);
+  if (d.foto) {
+    const foto = nuevo('img');
+    foto.src = url(d.foto);
+    foto.alt = 'Foto de ' + codigo;
+    caja.append(nuevo('strong', 'Foto'), foto);
+  }
+  if (d.clip) {
+    const clip = nuevo('video');
+    clip.controls = true;
+    clip.preload = 'metadata';
+    clip.src = url(d.clip);
+    clip.onerror = () => clip.replaceWith(
+      nuevo('span', 'El navegador no puede reproducir este clip.'));
+    caja.append(nuevo('strong', 'Clip (sin audio)'), clip);
+  }
+  caja.append(nuevo('span', 'Sonido: ' + (d.sonido || 'sin aviso')),
+    nuevo('span', d.mantenimiento ? d.mantenimiento[0].toUpperCase() + d.mantenimiento.slice(1) : 'Mantenimiento: sin consulta'));
+  if (d.sonido) {
+    const audio = nuevo('audio');
+    audio.controls = true;
+    audio.preload = 'none';
+    audio.src = '/audio?ruta=' + codigo;
+    caja.append(nuevo('strong', 'Audio de la simulación (no es grabación)'), audio);
+  }
+  return caja;
+}
+
+function evidencia(e) {
+  $('ronda').textContent = !e.ronda ? 'Todavía no hay rondas.' :
+    'Ronda ' + e.ronda + (e.terminada ? ' (terminada)' : ' (en curso)');
+  const lista = $('maquinas');
+  const codigos = Object.keys(e.maquinas);
+  while (lista.children.length > codigos.length) lista.lastChild.remove();
+  codigos.forEach((codigo, n) => {
+    const texto = JSON.stringify([e.ronda, e.maquinas[codigo]]);
+    const actual = lista.children[n];
+    // Solo se vuelve a dibujar si cambio, para no cortar un clip
+    if (actual && actual.dataset.texto === texto) return;
+    const caja = tarjeta(codigo, e.maquinas[codigo]);
+    caja.dataset.texto = texto;
+    if (actual) actual.replaceWith(caja); else lista.append(caja);
+  });
+  const log = $('eventos');
+  const todo = e.eventos.map((x) => x.join('  ')).join('\n');
+  if (log.textContent !== todo) {
+    log.textContent = todo;
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
+function revisarEvidencia() {
+  fetch('/evidencia').then((r) => r.json()).then(evidencia).catch(() => {});
+}
+
+revisarEvidencia();
+setInterval(revisarEvidencia, 2000);
 consultar();
 setInterval(consultar, 1000);
 </script>

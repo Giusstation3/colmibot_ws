@@ -10,6 +10,7 @@ import threading
 import time
 
 from ament_index_python.packages import get_package_share_directory
+from panel_colmibot import evidencia
 from panel_colmibot.avance import Avance, escuchar
 import rclpy
 from rclpy.signals import SignalHandlerOptions
@@ -42,6 +43,7 @@ class Panel:
         self.orden = None
         self.sin_clip = set()
         self.usada = False  # ya hubo una ronda en este Gazebo
+        self.modo = None  # modo de sonido de la simulacion abierta
 
     def puntos_ruta(self):
         try:
@@ -62,14 +64,19 @@ class Panel:
                 'usada': self.usada, 'puntos': self.puntos_ruta(),
                 'datos': self.datos, 'salida': list(self.salida)[-80:],
                 'avance': self.avance and self.avance.resumen(),
+                'modo': self.modo, 'bases': self.hay_bases(),
             }
+
+    def hay_bases(self):
+        return all(os.path.exists(os.path.join(
+            self.datos, 'lineas_base', f'{m}.json')) for m in MAQUINAS)
 
     def procesos(self):
         res = subprocess.run(['pgrep', '-af', PATRON],
                              capture_output=True, text=True)
         propios = (str(os.getpid()), str(os.getppid()))
         return [x for x in res.stdout.splitlines()
-                if x.split()[0] not in propios and 'panel_colmibot' not in x]
+                if x.split()[0] not in propios and not re.search('panel_colmibot|apport', x)]
 
     def revisar(self):
         viejos = self.procesos()
@@ -103,6 +110,7 @@ class Panel:
             self.salida.clear()
             self.reiniciar('Arrancando Gazebo: puede tardar mas de un minuto.')
             self.fase = 'arrancando'
+            self.modo = modo
             if self.avance:
                 self.avance.reiniciar()
             env = dict(os.environ, COLMIBOT_DATOS=self.datos,
@@ -276,7 +284,7 @@ def crear_manejador(panel, pagina):
             elif self.path == '/estado':
                 self.responder(200, 'application/json',
                                json.dumps(panel.estado()).encode())
-            else:
+            elif not evidencia.atender(self, panel.datos):
                 self.responder(404, 'text/plain', b'no existe')
 
         def do_POST(self):
