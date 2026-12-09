@@ -26,7 +26,7 @@ Ir a una sola máquina no toma foto ni clip. Para otra ronda hay que cerrar y vo
 ros2 run panel_colmibot panel real
 ```
 
-El panel solo mira: no arranca ni detiene nada. Muestra qué nodos están encendidos, la grabación y la ruta guardada, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
+El panel solo mira: no arranca ni detiene nada. Muestra qué nodos están encendidos, la grabación, la ruta guardada con su mapa a escala, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
 
 ## Datos
 
@@ -39,4 +39,4 @@ Se guardan en `~/colmibot_panel_datos` (se cambia con la variable `COLMIBOT_PANE
 
 La foto, el clip, el sonido y el mantenimiento de cada máquina en la última ronda, y sus eventos.
 
-Estado, máquinas visitadas, mapa, cámara (`web_video_server`, puerto 8080) y la salida del launch. El porcentaje es aproximado: se calcula con `/odom_giro` y los puntos de la ruta.
+Estado, máquinas visitadas, mapa, cámara (`web_video_server`, puerto 8080) y la salida del launch. El porcentaje es aproximado: se calcula con `/odom_giro` (`/odom` con el robot real) y los puntos de la ruta.
