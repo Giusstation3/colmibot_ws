@@ -6,8 +6,7 @@ import threading
 import time
 
 from nav_msgs.msg import Odometry
-import rclpy
-from rclpy.executors import ExternalShutdownException
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, String
@@ -16,12 +15,15 @@ CONTROL = 1.5  # s sin /joy: el control esta desconectado
 GRABANDO = 2.0  # s sin /grabando: no se sabe si graba
 PARO = 2.0  # s sin /paro: el arbitro no acepta ordenes del panel
 PAGINA = 1.0  # s sin consulta de la pagina: deja de latir /panel_vivo
+PELIGRO = 60.0  # s que se muestra un aviso de /peligro
 
 
 class Avance(Node):
 
-    def __init__(self, datos, real=False):
-        super().__init__('panel_colmibot')
+    def __init__(self, datos, real=False, context=None):
+        # context: el de la simulacion va en otro dominio (ver panel.py)
+        super().__init__('panel_colmibot' if real else 'panel_colmibot_sim',
+                         context=context)
         self.archivo = os.path.join(datos, 'rutas', 'ronda.csv')
         self.candado = threading.Lock()
         self.fecha = None
@@ -34,6 +36,7 @@ class Avance(Node):
         self.hora_pagina = None  # ultima consulta de la pagina
         self.en_ronda = None  # lo avisa seguir_ruta cada 0.5 s
         self.hora_ronda = None
+        self.peligros = {}  # texto -> hora del ultimo aviso de /peligro
         self.reiniciar()
         self.create_subscription(Odometry, '/odom' if real else '/odom_giro',
                                  self.odom_cb, 10)
@@ -46,6 +49,8 @@ class Avance(Node):
             self.create_subscription(Joy, '/joy', self.joy_cb, 10)
             self.create_subscription(Bool, '/paro', self.paro_cb, 10)
             self.create_subscription(Bool, '/en_ronda', self.en_ronda_cb, 10)
+            # Avisos de decisiones_vision (Gemini), p. ej. "persona P=0.93"
+            self.create_subscription(String, '/peligro', self.peligro_cb, 10)
             # Ordenes del panel real
             self.pub_grabar = self.create_publisher(String, '/orden_grabar',
                                                     10)
@@ -95,6 +100,22 @@ class Avance(Node):
         if not self.reciente(self.hora_ronda, GRABANDO):
             return None
         return self.en_ronda
+
+    def peligro_cb(self, msg):
+        texto = msg.data.strip()[:200]
+        if texto:
+            with self.candado:
+                self.peligros[texto] = time.monotonic()
+
+    def estado_peligros(self):
+        """Avisos de /peligro del ultimo minuto, el mas nuevo primero."""
+        ahora = time.monotonic()
+        with self.candado:
+            for texto, hora in list(self.peligros.items()):
+                if ahora - hora > PELIGRO:
+                    del self.peligros[texto]
+            lista = sorted(self.peligros.items(), key=lambda x: -x[1])
+        return [{'texto': t, 'hace': round(ahora - h)} for t, h in lista]
 
     def consulta(self):
         """La pagina pidio el estado: sigue abierta."""
@@ -185,7 +206,10 @@ class Avance(Node):
 
 
 def escuchar(nodo):
+    # Ejecutor propio: cada nodo gira en su contexto (dominio)
+    ejecutor = SingleThreadedExecutor(context=nodo.context)
+    ejecutor.add_node(nodo)
     try:
-        rclpy.spin(nodo)
+        ejecutor.spin()
     except ExternalShutdownException:
         pass

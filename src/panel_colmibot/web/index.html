@@ -42,6 +42,12 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 #chip.no{background:#e5e7eb;color:#4b5563}
 .pista{font-size:13px;color:#4b5563;line-height:2.2}
 .pista .boton{vertical-align:middle;margin:0 2px}
+#pestanas{display:flex;gap:4px;background:#e5e7eb;border-radius:10px;padding:4px}
+#pestanas button{min-height:36px;border:0;background:transparent;font-weight:700;padding:0 22px;border-radius:8px;color:#4b5563}
+#pestanas button.activa{background:#fff;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+#peligro{width:100%;box-sizing:border-box;background:#b91c1c;color:#fff;border-radius:10px;padding:12px 18px;font-weight:700;box-shadow:0 0 0 3px #fecaca;animation:latido 1.2s ease-in-out infinite}
+#peligro ul{margin:6px 0 0;padding-left:20px;font-weight:500}
+@keyframes latido{50%{box-shadow:0 0 0 7px #fecaca}}
 .tarjeta audio,.tarjeta img,.tarjeta video{width:100%;border-radius:6px}
 </style>
 </head>
@@ -49,9 +55,16 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <main>
 <header>
 <h1>COLMIBOT</h1>
-<span id="tipo">Simulación</span>
+<nav id="pestanas">
+<button data-pestana="real">Real</button>
+<button data-pestana="virtual">Virtual</button>
+</nav>
 <button class="rojo sim" id="detener">Detener todo</button>
 </header>
+<div id="peligro" role="alert" hidden>
+<div>&#9888; PELIGRO detectado por la cámara (Gemini). Revisa al robot; el panel no lo detiene.</div>
+<ul id="peligros"></ul>
+</div>
 <section id="mandos" style="flex:1 1 260px">
 <h2>1. Preparar</h2>
 <button id="revisar">Revisar procesos viejos</button>
@@ -73,17 +86,20 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 </section>
 <section id="tablero" style="flex:1 1 260px" hidden>
 <h2>Robot real</h2>
+<span id="real_inactivo" hidden>El robot no corre en esta máquina. Para verlo y controlarlo, abre el panel en la Raspberry con el túnel SSH y entra a esta pestaña.</span>
+<div id="real_activo" style="display:flex;flex-direction:column;gap:10px">
 <div id="nodos" style="white-space:pre-line;line-height:1.8"></div>
 <h2>Controles</h2>
 <span id="chip" class="no">SIN CONTROL</span>
 <strong id="grabacion"></strong>
 <button class="mando mx" id="ruta_nueva"><span class="boton bx">X</span><span id="txt_grabar">Grabar ruta</span></button>
-<button class="mando my" id="ronda_real"><span class="boton by">Y</span><span>Iniciar ronda</span></button>
+<button class="mando my" id="ronda_real"><span class="boton by" id="y_ronda">Y</span><span id="txt_ronda">Iniciar ronda</span></button>
 <button class="mando mb" id="parar_real"><span class="boton bb">B</span><span id="txt_paro">Detener</span></button>
 <span class="pista" id="pista_control"></span>
 <span class="pista">Mantén <span class="boton lb">LB</span> y mueve la palanca para manejar.</span>
 <h2>Ruta guardada</h2>
 <span id="guardada" style="white-space:pre-line;overflow-wrap:anywhere"></span>
+</div>
 <span><b>Detener</b> no es un paro de emergencia físico: si tienes el control, usa <span class="boton bb" style="width:20px;height:20px;font-size:11px">B</span>. Sin control, el robot se detiene solo si cierras esta página o se pierde la conexión.</span>
 </section>
 <section style="flex:999 1 460px;min-width:0">
@@ -138,13 +154,40 @@ function marcar() {
 }
 let fase = 'apagado';
 let esReal = false;
+let pestana = null;  // 'real' o 'virtual' 
 let grabandoReal = false;
 let paroReal = null;
 let interrumpida = false;
+let enRondaReal = false;
 
 function enviar(datos) {
   fetch('/accion', {method: 'POST', headers: {'X-Panel': '1'},
-    body: JSON.stringify(datos)}).then(consultar);
+    body: JSON.stringify(Object.assign({pestana: pestana}, datos))}).then(consultar);
+}
+
+// Cambia de pestana: limpia lo de la otra y pide el estado nuevo
+function aplicarPestana(p) {
+  pestana = p;
+  esReal = p === 'real';
+  document.querySelectorAll('[data-pestana]').forEach((b) =>
+    b.classList.toggle('activa', b.dataset.pestana === p));
+  $('mandos').hidden = esReal;
+  $('tablero').hidden = !esReal;
+  $('peligro').hidden = true;
+  document.querySelectorAll('.sim, .plano').forEach((x) => x.toggleAttribute('hidden', esReal));
+  ['rtodo', 'rhecha'].forEach((id) => $(id).setAttribute('points', ''));
+  $('marcas').replaceChildren();
+  $('robot').removeAttribute('hidden');
+  $('barra').hidden = false;
+  $('pct').textContent = '';
+  $('fase').textContent = 'Conectando...';
+  $('mensaje').textContent = '';
+  camara(false);
+  $('maquinas').replaceChildren();
+  $('eventos').textContent = '';
+  $('ronda').textContent = '';
+  consultar();
+  revisarEvidencia();
 }
 
 function camara(viva) {
@@ -195,13 +238,17 @@ function boton(letra, clase) {
 }
 
 function pintarReal(e) {
-  if (!esReal) {
-    esReal = true;
-    $('tipo').textContent = 'Robot real';
-    $('mandos').hidden = true;
-    $('tablero').hidden = false;
-    document.querySelectorAll('.sim, .plano').forEach((x) => x.toggleAttribute('hidden', true));
-    revisarEvidencia();
+  $('real_activo').hidden = !e.activo;
+  $('real_inactivo').hidden = e.activo;
+  $('peligro').hidden = !(e.activo && e.peligros && e.peligros.length);
+  if (!e.activo) {
+    $('fase').textContent = 'Robot no conectado aquí';
+    $('mensaje').textContent = e.aviso;
+    $('pct').textContent = '';
+    $('barra').hidden = true;
+    $('robot').toggleAttribute('hidden', true);
+    camara(false);
+    return;
   }
   const n = e.nodos;
   // e.grabando: lo que avisa grabar_ruta por /grabando (null si no avisa)
@@ -209,6 +256,8 @@ function pintarReal(e) {
   grabandoReal = grabando;
   paroReal = e.paro;
   interrumpida = e.interrumpida;
+  $('peligros').replaceChildren(...(e.peligros || []).map((p) =>
+    nuevo('li', p.texto + ' · hace ' + p.hace + ' s')));
   $('chip').textContent = e.control ? 'CONTROL CONECTADO' : 'SIN CONTROL';
   $('chip').className = e.control ? 'si' : 'no';
   $('grabacion').textContent = 'Grabación: ' + (e.grabando === null ?
@@ -223,6 +272,10 @@ function pintarReal(e) {
   $('parar_real').disabled = e.paro === null;
   $('parar_real').classList.toggle('activo', e.paro === true);
   $('txt_paro').textContent = e.paro ? 'Paro activo' : 'Detener';
+  // A media ronda el boton la reinicia (Y del control ahi no hace nada)
+  enRondaReal = e.en_ronda;
+  $('txt_ronda').textContent = e.en_ronda ? 'Reiniciar ronda' : 'Iniciar ronda';
+  $('y_ronda').hidden = e.en_ronda;
   $('pista_control').replaceChildren(...(e.control ?
     ['Para grabar: ', boton('B', 'bb'), ' libera el paro → ', boton('X', 'bx'), ' graba → mantén ', boton('LB', 'lb'), ' y maneja → ', boton('X', 'bx'), ' termina. ',
       boton('Y', 'by'), ' inicia la ronda; ', boton('B', 'bb'), ' es el paro. Durante la ronda no se graba.'] :
@@ -297,7 +350,10 @@ function mapa(a, viva) {
 }
 
 function consultar() {
-  fetch('/estado').then((r) => r.json()).then(pintar).catch(() => {
+  const p = pestana;  // si se cambia de pestana a medio camino, se ignora
+  fetch('/estado?pestana=' + p).then((r) => r.json()).then((e) => {
+    if (p === pestana) pintar(e);
+  }).catch(() => {
     $('fase').textContent = 'Sin conexión';
     $('mensaje').textContent = 'El panel no responde: revisa su terminal.';
   });
@@ -311,7 +367,11 @@ $('ruta_nueva').onclick = () => {
   }
 };
 $('ronda_real').onclick = () => {
-  if (confirm('El robot se va a mover solo. ¿Está en el piso, con espacio y lejos de orillas?')) {
+  const texto = enRondaReal ?
+    'Se cierra la ronda actual y empieza otra: el robot regresa al INICIO de la ruta y la recorre completa. ' +
+    'Si está atorado, quita primero el obstáculo. ¿Reiniciar?' :
+    'El robot se va a mover solo. ¿Está en el piso, con espacio y lejos de orillas?';
+  if (confirm(texto)) {
     enviar({accion: 'ronda_real'});
   }
 };
@@ -341,7 +401,7 @@ function tarjeta(codigo, d) {
   caja.className = 'tarjeta';
   caja.append(nuevo('h2', codigo),
     nuevo('span', d.llegada ? 'Llegada: ' + d.llegada : 'Sin llegada'));
-  const url = (r) => '/archivo?ruta=' + encodeURIComponent(r);
+  const url = (r) => '/archivo?pestana=' + pestana + '&ruta=' + encodeURIComponent(r);
   if (d.foto) {
     const foto = nuevo('img');
     foto.src = url(d.foto);
@@ -363,7 +423,7 @@ function tarjeta(codigo, d) {
     const audio = nuevo('audio');
     audio.controls = true;
     audio.preload = 'none';
-    audio.src = '/audio?ruta=' + codigo;
+    audio.src = '/audio?pestana=virtual&ruta=' + codigo;
     caja.append(nuevo('strong', 'Audio de la simulación (no es grabación)'), audio);
   }
   return caja;
@@ -401,17 +461,30 @@ function evidencia(e) {
 }
 
 function revisarEvidencia() {
-  fetch('/evidencia').then((r) => r.json()).then(evidencia).catch(() => {});
+  const p = pestana;
+  fetch('/evidencia?pestana=' + p).then((r) => r.json()).then((e) => {
+    if (p === pestana) evidencia(e);
+  }).catch(() => {});
 }
 
-revisarEvidencia();
-setInterval(revisarEvidencia, 2000);
+document.querySelectorAll('[data-pestana]').forEach((b) => {
+  b.onclick = () => {
+    if (b.dataset.pestana !== pestana) aplicarPestana(b.dataset.pestana);
+  };
+});
 // Con el robot real cada 0.5 s: de esto depende el hombre muerto
 function ciclo() {
   consultar();
   setTimeout(ciclo, esReal ? 500 : 1000);
 }
-ciclo();
+// Pestana inicial: Real si el robot corre aqui (o "panel real"), si no Virtual
+fetch('/inicio').then((r) => r.json()).catch(() => ({pestana: 'virtual'}))
+  .then((i) => {
+    const pedida = new URLSearchParams(location.search).get('pestana');
+    aplicarPestana(['real', 'virtual'].includes(pedida) ? pedida : i.pestana);
+    setInterval(revisarEvidencia, 2000);
+    ciclo();
+  });
 </script>
 </body>
 </html>

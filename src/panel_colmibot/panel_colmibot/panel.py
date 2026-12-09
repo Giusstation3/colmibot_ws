@@ -1,4 +1,4 @@
-"""Panel web de COLMIBOT: lanza la simulacion y manda ordenes con botones."""
+"""Panel web de COLMIBOT: pestanas Real (el robot) y Virtual (Gazebo)."""
 from collections import deque
 import csv
 from datetime import datetime
@@ -11,14 +11,20 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 from ament_index_python.packages import get_package_share_directory
 from panel_colmibot import evidencia
 from panel_colmibot.avance import Avance, escuchar
 import rclpy
+from rclpy.context import Context
 from rclpy.signals import SignalHandlerOptions
 
 PUERTO = 8765
+# La simulacion va siempre aislada del robot: otro dominio y solo localhost
+DOMINIO_SIM = 77
+ENV_SIM = {'ROS_DOMAIN_ID': str(DOMINIO_SIM), 'ROS_LOCALHOST_ONLY': '1',
+           'ROS_AUTOMATIC_DISCOVERY_RANGE': 'LOCALHOST'}
 # Procesos de una ronda en simulacion (el panel no coincide con el patron)
 PATRON = ('gz sim|ruby.*gz|ros2 topic pub|lib/colmibot|parameter_bridge'
           '|ros2 launch (colmibot|robot_description)|robot_state_publisher'
@@ -46,6 +52,7 @@ class Panel:
         self.datos = datos
         self.real = real
         self.aviso = ''  # ultimo aviso del panel real
+        self.arrancar = None  # crea el nodo del robot real (ver main)
         self.candado = threading.RLock()
         self.urgente = threading.Event()  # se pidio "Detener todo"
         self.proc = None
@@ -146,7 +153,9 @@ class Panel:
     def ronda(self):
         """Inicia la ronda: manda RONDA y libera el paro."""
         a = self.avance
-        if a.estado_paro() is None:
+        if a is None:
+            self.aviso = 'El robot no corre en esta maquina.'
+        elif a.estado_paro() is None:
             self.aviso = ('arbitro no avisa /paro (servicio sin actualizar): '
                           'no se inicia desde el panel.')
         elif a.estado_grabacion():
@@ -156,17 +165,38 @@ class Panel:
         elif not self.puntos_ruta():
             self.aviso = 'No hay ruta grabada.'
         else:
+            # A media ronda, seguir_ruta cierra la actual y empieza otra
+            # desde el inicio de la ruta
+            reinicio = (self.estado_ronda(evidencia.ultima_ronda(self.datos))
+                        == 'en_curso')
             a.iniciar_ronda()
-            self.aviso = 'Ronda iniciada. Detener activa el paro.'
+            self.aviso = ('Ronda reiniciada: regresa al inicio de la ruta.'
+                          if reinicio else
+                          'Ronda iniciada. Detener activa el paro.')
 
     def parar(self):
+        if self.avance is None:
+            self.aviso = 'El robot no corre en esta maquina.'
+            return
         if self.avance.estado_paro() is None:
             self.aviso = 'arbitro no avisa /paro: usa B en el control.'
             return
         self.avance.ordenar_paro('parar')
         self.aviso = 'Paro activado.'
 
+    def conectar(self):
+        """Crea el nodo del robot real, solo si el robot corre aqui."""
+        with self.candado:
+            if self.avance is None and self.arrancar and self.robot_real():
+                self.avance = self.arrancar()
+        return self.avance is not None
+
     def estado_real(self):
+        if not self.conectar():
+            # En la VM: no se crea el nodo, asi nada se publica al robot
+            return {'real': True, 'activo': False, 'datos': self.datos,
+                    'aviso': 'El robot no corre en esta maquina: abre el '
+                             'panel en la Raspberry (tunel SSH).'}
         marcadas, fecha = self.ruta_guardada()
         a = self.avance
         if a:
@@ -174,7 +204,8 @@ class Panel:
             a.consulta()  # la pagina sigue abierta: late /panel_vivo
         ronda = self.estado_ronda(evidencia.ultima_ronda(self.datos))
         return {
-            'real': True, 'datos': self.datos, 'puntos': self.puntos_ruta(),
+            'real': True, 'activo': True, 'datos': self.datos,
+            'puntos': self.puntos_ruta(),
             'marcadas': marcadas, 'fecha': fecha,
             'avance': a and a.resumen(), 'nodos': self.nodos(),
             'grabando': a.estado_grabacion() if a else None,
@@ -182,6 +213,7 @@ class Panel:
             'paro': a.estado_paro() if a else None,
             'en_ronda': ronda == 'en_curso',
             'interrumpida': ronda == 'interrumpida',
+            'peligros': a.estado_peligros(),
             'aviso': self.aviso,
         }
 
@@ -253,7 +285,7 @@ class Panel:
             self.modo = modo
             if self.avance:
                 self.avance.reiniciar()
-            env = dict(os.environ, COLMIBOT_DATOS=self.datos,
+            env = dict(os.environ, **ENV_SIM, COLMIBOT_DATOS=self.datos,
                        QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1',
                        PYTHONUNBUFFERED='1')
             # Grupo propio: al cerrar, SIGINT al grupo equivale a Ctrl+C
@@ -338,7 +370,8 @@ class Panel:
             ok = subprocess.run(
                 ['ros2', 'topic', 'pub', '--once', '/maquina_objetivo',
                  'std_msgs/msg/String', f"data: '{destino}'"],
-                capture_output=True, timeout=90).returncode == 0
+                capture_output=True, timeout=90,
+                env=dict(os.environ, **ENV_SIM)).returncode == 0
         except subprocess.TimeoutExpired:
             ok = False
         if ok:
@@ -415,7 +448,8 @@ class Panel:
         threading.Thread(target=tarea, daemon=True).start()
 
 
-def crear_manejador(panel, pagina):
+def crear_manejador(paneles, pagina, inicial):
+    """paneles: {'real': Panel, 'virtual': Panel}; ?pestana= elige cual."""
 
     class Manejador(BaseHTTPRequestHandler):
 
@@ -431,15 +465,22 @@ def crear_manejador(panel, pagina):
             host = self.headers.get('Host', '').split(':')[0]
             return host in ('localhost', '127.0.0.1')
 
+        def json(self, datos):
+            self.responder(200, 'application/json', json.dumps(datos).encode())
+
         def do_GET(self):
-            if not self.local():
+            url = urlsplit(self.path)
+            pestana = parse_qs(url.query).get('pestana', ['virtual'])[0]
+            panel = paneles.get(pestana)
+            if not self.local() or panel is None:
                 self.responder(403, 'text/plain', b'no')
-            elif self.path == '/':
+            elif url.path == '/':
                 with open(pagina, 'rb') as f:
                     self.responder(200, 'text/html; charset=utf-8', f.read())
-            elif self.path == '/estado':
-                self.responder(200, 'application/json',
-                               json.dumps(panel.estado()).encode())
+            elif url.path == '/inicio':
+                self.json({'pestana': inicial})
+            elif url.path == '/estado':
+                self.json(panel.estado())
             elif not evidencia.atender(self, panel.datos):
                 self.responder(404, 'text/plain', b'no existe')
 
@@ -451,10 +492,11 @@ def crear_manejador(panel, pagina):
             largo = int(self.headers.get('Content-Length', 0))
             datos = json.loads(self.rfile.read(largo) or b'{}')
             accion = datos.get('accion')
+            panel = paneles.get(datos.get('pestana'))
             # Acciones del robot real y de la simulacion, sin mezclarse
             reales = ('grabar_ruta', 'terminar_ruta', 'ronda_real',
                       'parar_robot')
-            if panel.real != (accion in reales):
+            if panel is None or panel.real != (accion in reales):
                 self.responder(403, 'text/plain', b'no')
                 return
             if accion == 'grabar_ruta':
@@ -473,7 +515,7 @@ def crear_manejador(panel, pagina):
                 panel.ordenar(datos.get('destino'))
             elif accion in ('cerrar', 'detener'):
                 panel.cerrar(accion == 'detener')
-            self.responder(200, 'application/json', b'{}')
+            self.json({})
 
         def log_message(self, *args):
             pass  # sin una linea por cada consulta
@@ -481,28 +523,52 @@ def crear_manejador(panel, pagina):
     return Manejador
 
 
+def carpeta(variable, defecto):
+    return os.path.expanduser(os.environ.get(variable) or defecto)
+
+
 def main():
-    real = 'real' in sys.argv[1:]
-    variable, carpeta = (('COLMIBOT_DATOS', '~/colmibot_datos') if real else
-                         ('COLMIBOT_PANEL_DATOS', '~/colmibot_panel_datos'))
-    datos = os.path.expanduser(os.environ.get(variable) or carpeta)
+    real = Panel(carpeta('COLMIBOT_DATOS', '~/colmibot_datos'), True)
+    sim = Panel(carpeta('COLMIBOT_PANEL_DATOS', '~/colmibot_panel_datos'))
     pagina = os.path.join(
         get_package_share_directory('panel_colmibot'), 'web', 'index.html')
-    panel = Panel(datos, real)
-    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-    panel.avance = Avance(datos, real)
-    hilo = threading.Thread(target=escuchar, args=(panel.avance,),
-                            daemon=True)
-    hilo.start()
-    servidor = ThreadingHTTPServer(('127.0.0.1', PUERTO),
-                                   crear_manejador(panel, pagina))
+
+    # Virtual: su propio contexto en el dominio de la simulacion. Asi el
+    # panel la escucha sin unirse a la red del robot
+    ctx_sim = Context()
+    rclpy.init(context=ctx_sim, domain_id=DOMINIO_SIM,
+               signal_handler_options=SignalHandlerOptions.NO)
+    sim.avance = Avance(sim.datos, False, context=ctx_sim)
+    hilos = [threading.Thread(target=escuchar, args=(sim.avance,),
+                              daemon=True)]
+    hilos[0].start()
+
+    def arrancar_real():
+        # Real: dominio del robot; solo se llama si el robot corre aqui
+        rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+        nodo = Avance(real.datos, True)
+        hilo = threading.Thread(target=escuchar, args=(nodo,), daemon=True)
+        hilo.start()
+        hilos.append(hilo)
+        return nodo
+
+    real.arrancar = arrancar_real
+    real.conectar()
+    inicial = ('real' if 'real' in sys.argv[1:] or real.avance
+               else 'virtual')
+    servidor = ThreadingHTTPServer(
+        ('127.0.0.1', PUERTO),
+        crear_manejador({'real': real, 'virtual': sim}, pagina, inicial))
     signal.signal(signal.SIGINT, signal.default_int_handler)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     signal.signal(signal.SIGHUP, signal.default_int_handler)
-    print(f'Panel en http://localhost:{PUERTO}  (datos en {datos})')
-    if real:
-        print('Modo robot real: graba la ruta, inicia la ronda y activa el '
-              'paro. Detener no es un paro fisico: el boton B si.')
+    print(f'Panel en http://localhost:{PUERTO}')
+    donde = ('el robot corre en esta maquina' if real.avance else
+             'el robot no corre aqui: no se publica nada al robot')
+    print(f'  Real: {donde}; datos en {real.datos}')
+    print(f'  Virtual: Gazebo aislado (dominio {DOMINIO_SIM}, solo '
+          f'localhost), datos en {sim.datos}')
+    print('Detener no es un paro fisico: el boton B si.')
     print('Ctrl+C una vez para salir.', flush=True)
     try:
         servidor.serve_forever()
@@ -510,11 +576,14 @@ def main():
         pass
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        panel.fase = 'cerrando'
-        panel.cerrar_launch()
+        sim.fase = 'cerrando'
+        sim.cerrar_launch()
         servidor.server_close()
-        rclpy.try_shutdown()
-        hilo.join(timeout=5)  # no salir con el hilo aun dentro de ROS
+        rclpy.try_shutdown(context=ctx_sim)
+        if real.avance:
+            rclpy.try_shutdown()
+        for hilo in hilos:
+            hilo.join(timeout=5)  # no salir con un hilo aun dentro de ROS
 
 
 if __name__ == '__main__':
