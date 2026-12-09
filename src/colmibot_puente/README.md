@@ -8,7 +8,7 @@ Movimiento de COLMIBOT: puente con la ESP32, arbitraje de velocidad, grabación 
 |---|---|
 | `puente_esp32` | Manda `/cmd_vel` a la ESP32 por serial y publica `/odom`, `/joint_states`, `/imu/data_raw` y `/tof/*` con lo que ella envía |
 | `arbitro` | Publica `/cmd_vel` a 20 Hz: manual mientras se mantiene L1, automático si no. El círculo activa o libera el paro |
-| `grabar_ruta` | Guarda la ruta en `rutas/ronda.csv` mientras se maneja el robot |
+| `grabar_ruta` | Guarda la ruta en `rutas/ronda.csv` mientras se maneja el robot. Empieza y termina con X o con `/orden_grabar` |
 | `seguir_ruta` | Repite la ruta, se ancla en cada máquina, evita obstáculos y detecta choques |
 | `odometria_giro` | Publica `/odom_giro`: rumbo del giroscopio y distancia de las ruedas |
 
@@ -55,14 +55,11 @@ ros2 topic pub --once /maquina_objetivo std_msgs/msg/String "data: 'RONDA'"
 
 ## Grabar una ruta
 
-Con el launch de la ronda corriendo, en la terminal 2:
+`ronda_real` y `ronda_sim` ya traen `grabar_ruta`; no hay que abrir otro. Está quieto hasta que se presiona **X** (`boton_grabar`, 2) o llega `empezar` por `/orden_grabar` (lo manda el panel cuando no hay control). Otra vez X, o `terminar`, guarda la ruta. Avisa por `/grabando` (true o false, cada 0.5 s).
 
-~~~bash
-export COLMIBOT_DATOS=~/colmibot_datos_sim
-ros2 run colmibot_puente grabar_ruta --ros-args -p topico_odom:=/odom_giro
-~~~
+Manejar desde el inicio con L1 presionado y detenerse frente a cada máquina hasta que salga `Maquina M-0X`. **Al empezar, `grabar_ruta` sobrescribe `rutas/ronda.csv`**; antes guarda la anterior como `rutas/ronda_FECHA.csv` si tenía varios puntos. Sin `/odom` no empieza.
 
-Manejar desde el inicio con L1 presionado y detenerse frente a cada máquina hasta que salga `Maquina M-0X`. Terminar con Ctrl+C. **Al arrancar, `grabar_ruta` sobrescribe `rutas/ronda.csv`.**
+**Iniciar la ronda.** Con **Y** (`boton_iniciar` de `seguir_ruta`, 3) o con `RONDA` en `/maquina_objetivo`. Y se ignora mientras se graba o si ya va una ronda. En el robot real, `arbitro` arranca en paro (`paro_inicial`): B lo libera.
 
 Para manejar con un script hay que apagar `seguir_ruta` y publicar en `/cmd_vel_auto`: `seguir_ruta` publica ceros ahí a 20 Hz todo el tiempo.
 

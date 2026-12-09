@@ -62,7 +62,16 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <section id="tablero" style="flex:1 1 260px" hidden>
 <h2>Robot real</h2>
 <div id="nodos" style="white-space:pre-line;line-height:1.8"></div>
+<strong id="grabacion"></strong>
+<div id="con_control" style="white-space:pre-line;line-height:1.6">Control conectado:
+X empieza o termina la grabación.
+Y inicia la ronda.
+LB se mantiene para manejar; B es el paro.</div>
+<div id="sin_control" style="display:flex;flex-direction:column;gap:8px">
 <button class="verde" id="ruta_nueva">Grabar ruta</button>
+<button id="ronda_real" disabled>Iniciar ronda</button>
+<span>Sin control no se inicia la ronda: no habría paro (B). Conecta el control.</span>
+</div>
 <h2>Ruta guardada</h2>
 <span id="guardada" style="white-space:pre-line;overflow-wrap:anywhere"></span>
 <span>El panel no mueve el robot. Para grabar, maneja manteniendo LB; B es el paro.</span>
@@ -119,7 +128,7 @@ function marcar() {
 }
 let fase = 'apagado';
 let esReal = false;
-let grabandoAqui = false;
+let grabandoReal = false;
 
 function enviar(datos) {
   fetch('/accion', {method: 'POST', headers: {'X-Panel': '1'},
@@ -176,21 +185,26 @@ function pintarReal(e) {
     revisarEvidencia();
   }
   const n = e.nodos;
-  const grabando = n.grabando || e.propia;
-  grabandoAqui = e.propia;
-  $('ruta_nueva').textContent = e.propia ? 'Terminar grabación' : 'Grabar ruta';
-  $('ruta_nueva').disabled = n.grabando && !e.propia;
-  $('fase').textContent = grabando ? 'Grabando ruta' : n.ronda ? 'Modo ronda' :
+  // e.grabando: lo que avisa grabar_ruta por /grabando (null si no avisa)
+  const grabando = e.grabando === true;
+  grabandoReal = grabando;
+  $('grabacion').textContent = 'Grabación: ' + (e.grabando === null ?
+    'sin aviso de grabar_ruta' : grabando ? 'grabando' : 'detenida');
+  $('con_control').hidden = !e.control;
+  $('sin_control').hidden = e.control;
+  $('ruta_nueva').textContent = grabando ? 'Terminar grabación' : 'Grabar ruta';
+  $('ruta_nueva').disabled = e.grabando === null || (!grabando && e.en_ronda);
+  $('fase').textContent = grabando ? 'Grabando ruta' : e.en_ronda ? 'Ronda en curso' :
     n.puente ? 'Robot encendido' : n.camara || n.video ? 'Solo cámara' : 'Robot apagado';
   $('mensaje').textContent = (grabando ? 'Maneja con el control: la ruta se guarda sola. ' : '') + e.aviso;
   $('nodos').textContent = [['Puente ESP32', n.puente], ['Cámara', n.camara],
-    ['Video', n.video], ['Grabación de ruta', n.grabando], ['Seguir ruta', n.ronda],
-    ['Lector de códigos', n.lector], ['Control', n.control]]
+    ['Video', n.video], ['Nodo grabar_ruta', n.grabando], ['Nodo seguir_ruta', n.ronda],
+    ['Lector de códigos', n.lector], ['Control', e.control]]
     .map(([texto, vivo]) => texto + ': ' + (vivo ? 'encendido' : 'apagado')).join('\n');
   $('guardada').textContent = !e.puntos ? 'Sin ruta en ' + e.datos :
     e.puntos + ' puntos · ' + e.fecha + '\nMáquinas: ' +
     (e.marcadas.join(', ') || 'ninguna') + '\n' + e.datos;
-  if (e.avance) mapaReal(e.avance, n.ronda && !grabando);
+  if (e.avance) mapaReal(e.avance, e.en_ronda && !grabando);
   camara(n.video);
 }
 
@@ -253,7 +267,7 @@ function consultar() {
 }
 
 $('ruta_nueva').onclick = () => {
-  if (grabandoAqui) {
+  if (grabandoReal) {
     enviar({accion: 'terminar_ruta'});
   } else if (confirm('Se va a reemplazar la ruta actual (se guarda una copia). ¿Empezar a grabar?')) {
     enviar({accion: 'grabar_ruta'});

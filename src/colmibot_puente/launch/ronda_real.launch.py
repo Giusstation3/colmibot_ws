@@ -45,12 +45,17 @@ def generate_launch_description():
         Node(package='colmibot_puente', executable='arbitro',
              name='arbitro', output='screen',
              parameters=[{
+                 # En el robot real arranca en paro: B lo libera
+                 'paro_inicial': True,
                  'boton_mando': ParameterValue(
                      LaunchConfiguration('boton_mando'), value_type=int),
                  'boton_paro': ParameterValue(
                      LaunchConfiguration('boton_paro'), value_type=int)}]),
         Node(package='colmibot_puente', executable='seguir_ruta',
              name='seguir_ruta', output='screen'),
+        # Graba la ruta con el boton X del control
+        Node(package='colmibot_puente', executable='grabar_ruta',
+             name='grabar_ruta', output='screen'),
         # Camara, lector, fotos y video web
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(

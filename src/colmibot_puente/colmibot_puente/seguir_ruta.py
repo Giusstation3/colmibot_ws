@@ -4,6 +4,7 @@ Repite la ruta grabada por grabar_ruta siguiendo sus puntos con /odom.
 Ordenes por /maquina_objetivo: un codigo de la ruta (p. ej. M-02) lleva
 al robot a esa maquina; RONDA recorre la ruta completa con una espera en
 cada maquina. Publica la velocidad en /cmd_vel_auto para el arbitro.
+El boton boton_iniciar del control manda la orden RONDA.
 """
 import math
 import os
@@ -17,8 +18,8 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from sensor_msgs.msg import Imu, LaserScan
-from std_msgs.msg import String
+from sensor_msgs.msg import Imu, Joy, LaserScan
+from std_msgs.msg import Bool, String
 
 
 class SeguirRuta(Node):
@@ -45,6 +46,7 @@ class SeguirRuta(Node):
         self.declare_parameter('espacio_lado', 0.40)  # m libres para rodear
         self.declare_parameter('intentos_max', 3)  # rodeos antes de rendirse
         self.declare_parameter('umbral_choque', 5.0)  # m/s2 sobre gravedad
+        self.declare_parameter('boton_iniciar', 3)  # Y, empieza la RONDA
         # Rampa: cuanto puede cambiar la velocidad por segundo (sin confirmar
         # en el robot real)
         self.declare_parameter('acel_lineal', 0.5)  # m/s2
@@ -59,6 +61,7 @@ class SeguirRuta(Node):
         p = self.get_parameter
         self.archivo = os.path.join(carpeta_datos(), 'rutas',
                                     p('nombre').value + '.csv')
+        self.boton_iniciar = p('boton_iniciar').value
         self.vel_lineal = p('vel_lineal').value
         self.vel_angular = p('vel_angular').value
         self.ganancia = p('ganancia_angular').value
@@ -101,6 +104,8 @@ class SeguirRuta(Node):
         self.fase = 'quieto'
         self.hasta = 0.0  # hora (s) en que termina la espera
         self.ronda = False
+        self.grabando = False  # lo avisa grabar_ruta
+        self.boton_ant = False  # para detectar el flanco de subida
         self.maquina = None  # codigo de la maquina donde esta parado
         self.confirmado = False
         self.frente = math.inf  # rayo central del ToF frontal (m)
@@ -128,6 +133,9 @@ class SeguirRuta(Node):
                                  self.orden_cb, 10)
         self.create_subscription(String, '/codigo_detectado',
                                  self.codigo_cb, 10)
+        self.create_subscription(Joy, '/joy', self.joy_cb, 10)
+        self.create_subscription(Bool, '/grabando',
+                                 self.grabando_cb, 10)
         # Aviso de llegada (codigo de la maquina), para las fotos
         self.pub_llegada = self.create_publisher(String, '/llegada', 10)
         self.create_subscription(LaserScan, '/tof/frontal', self.tof_cb, 10)
@@ -392,6 +400,28 @@ class SeguirRuta(Node):
             self.tramos = [self.tramo(actual, codigos.index(orden))]
         self.get_logger().info(f'Orden {orden} desde el punto {actual}')
         self.siguiente()
+
+    def grabando_cb(self, msg):
+        self.grabando = msg.data
+
+    def joy_cb(self, msg):
+        presionado = False
+        if 0 <= self.boton_iniciar < len(msg.buttons):
+            presionado = msg.buttons[self.boton_iniciar] == 1
+        if presionado and not self.boton_ant:
+            self.iniciar_con_boton()
+        self.boton_ant = presionado
+
+    def iniciar_con_boton(self):
+        if self.grabando:
+            self.get_logger().warn('Boton ignorado: se esta grabando')
+            return
+        if self.ronda:
+            self.get_logger().warn('Boton ignorado: ya va una ronda')
+            return
+        orden = String()
+        orden.data = 'RONDA'
+        self.orden_cb(orden)
 
     def codigo_cb(self, msg):
         if (self.maquina and not self.confirmado

@@ -1,6 +1,11 @@
 """
 Graba la ruta de la ronda mientras el operador maneja el COLMIBOT.
 
+La grabacion empieza y termina con un boton del control (boton_grabar)
+o con /orden_grabar ('empezar' o 'terminar', lo manda el panel cuando no
+hay control); mientras tanto no toca el archivo. Avisa si esta grabando
+por /grabando.
+
 Guarda la pose de /odom cada cierta distancia o giro y marca el punto de
 cada maquina cuando llega /codigo_detectado, junto con el rayo central
 de los 3 ToF en ese momento. El resultado queda en
@@ -9,14 +14,16 @@ x,y,theta,codigo,frente,izq,der (las 3 ultimas vacias fuera de maquinas).
 """
 import math
 import os
+import shutil
+import time
 
 from colmibot_datos.registro import carpeta_datos
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from sensor_msgs.msg import LaserScan
-from std_msgs.msg import String
+from sensor_msgs.msg import Joy, LaserScan
+from std_msgs.msg import Bool, String
 
 
 class GrabarRuta(Node):
@@ -28,11 +35,13 @@ class GrabarRuta(Node):
         self.declare_parameter('distancia_min', 0.10)  # m entre puntos
         self.declare_parameter('angulo_min', 15.0)  # grados entre puntos
         self.declare_parameter('radio_maquina', 0.50)  # m, sigue frente
+        self.declare_parameter('boton_grabar', 2)  # X, alterna grabar
 
         p = self.get_parameter
         self.distancia_min = p('distancia_min').value
         self.angulo_min = math.radians(p('angulo_min').value)
         self.radio_maquina = p('radio_maquina').value
+        self.boton_grabar = p('boton_grabar').value
 
         carpeta = os.path.join(carpeta_datos(), 'rutas')
         os.makedirs(carpeta, exist_ok=True)
@@ -44,6 +53,8 @@ class GrabarRuta(Node):
         self.frente = None  # rayo central del ToF frontal (m)
         self.izquierda = None  # rayo central del ToF izquierdo (m)
         self.derecha = None  # rayo central del ToF derecho (m)
+        self.grabando = False
+        self.boton_ant = False  # para detectar el flanco de subida
 
         self.declare_parameter('topico_odom', '/odom')
         self.create_subscription(
@@ -56,8 +67,69 @@ class GrabarRuta(Node):
                                  self.tof_izq_cb, 10)
         self.create_subscription(LaserScan, '/tof/derecho',
                                  self.tof_der_cb, 10)
+        self.create_subscription(Joy, '/joy', self.joy_cb, 10)
+        self.create_subscription(String, '/orden_grabar', self.orden_cb, 10)
+        self.pub_grabando = self.create_publisher(Bool, '/grabando', 10)
+        self.timer_ = self.create_timer(0.5, self.avisar)
+        self.get_logger().info(
+            f'Listo. El boton {self.boton_grabar} empieza a grabar y se '
+            f'sobrescribe: {self.archivo}')
+
+    def avisar(self):
+        msg = Bool()
+        msg.data = self.grabando
+        self.pub_grabando.publish(msg)
+
+    def joy_cb(self, msg):
+        presionado = False
+        if 0 <= self.boton_grabar < len(msg.buttons):
+            presionado = msg.buttons[self.boton_grabar] == 1
+        if presionado and not self.boton_ant:
+            if self.grabando:
+                self.terminar()
+            else:
+                self.empezar()
+        self.boton_ant = presionado
+
+    def orden_cb(self, msg):
+        orden = msg.data.strip().lower()
+        if orden == 'empezar' and not self.grabando:
+            self.empezar()
+        elif orden == 'terminar' and self.grabando:
+            self.terminar()
+
+    def empezar(self):
+        if self.pose is None:
+            self.get_logger().warn('No se graba: todavia no llega /odom')
+            return
+        self.respaldar()
+        self.puntos = []
+        self.marca = None
+        self.grabando = True
         self.guardar()
-        self.get_logger().info(f'Ruta nueva (se sobrescribe): {self.archivo}')
+        self.avisar()
+        self.get_logger().info(
+            f'Grabando (se sobrescribe): {self.archivo}')
+
+    def respaldar(self):
+        # Guarda la ruta anterior con la fecha, solo si tiene varios puntos
+        if not os.path.exists(self.archivo):
+            return
+        with open(self.archivo, encoding='utf-8') as f:
+            lineas = f.readlines()
+        if len(lineas) < 4:
+            return  # encabezado y casi nada: no vale la pena
+        fecha = time.strftime('%Y-%m-%d_%H-%M-%S')
+        copia = self.archivo.replace('.csv', f'_{fecha}.csv')
+        shutil.copy2(self.archivo, copia)
+        self.get_logger().info(f'Ruta anterior guardada en: {copia}')
+
+    def terminar(self):
+        self.grabando = False
+        self.guardar()
+        self.avisar()
+        self.get_logger().info(
+            f'Ruta guardada con {len(self.puntos)} puntos: {self.archivo}')
 
     def angulo(self, a):
         # Deja el angulo entre -pi y pi
@@ -68,6 +140,8 @@ class GrabarRuta(Node):
         q = msg.pose.pose.orientation
         theta = 2.0 * math.atan2(q.z, q.w)  # solo yaw
         self.pose = (pos.x, pos.y, self.angulo(theta))
+        if not self.grabando:
+            return
 
         # El robot se alejo de la ultima maquina marcada
         if self.marca is not None and self.distancia(
@@ -99,8 +173,8 @@ class GrabarRuta(Node):
 
     def codigo_cb(self, msg):
         codigo = msg.data.strip()
-        if self.pose is None or not codigo:
-            return  # todavia no llega /odom
+        if not self.grabando or self.pose is None or not codigo:
+            return  # sin grabar o todavia no llega /odom
         codigos = []
         for punto in self.puntos:
             codigos.append(punto[3])

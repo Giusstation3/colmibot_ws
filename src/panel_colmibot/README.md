@@ -28,11 +28,16 @@ ros2 run panel_colmibot panel real
 
 El panel no mueve el robot ni arranca sus nodos. Muestra qué nodos están encendidos, la grabación, la ruta guardada con su mapa a escala, la cámara y la evidencia. Usa los datos del robot (`~/colmibot_datos`, o la variable `COLMIBOT_DATOS`) y debe correr en la misma máquina que los nodos.
 
-**Grabar ruta** lanza `grabar_ruta`; el robot se maneja con el control (mantener LB; B es el paro). Antes de empezar guarda una copia de la ruta anterior (`rutas/ronda_FECHA.csv`; para recuperarla, copiarla sobre `ronda.csv`). No graba si no llega `/odom`. Para marcar máquinas debe estar encendido `lector_codigos`. **Terminar grabación** cierra el nodo; salir del panel también.
+Usa el `grabar_ruta` que ya trae `ronda_real`; el panel no abre otro. El estado de la grabación sale de `/grabando`, y "Control" indica si llega `/joy`.
+
+- **Con el control conectado** el panel no muestra botones: X empieza o termina la grabación, Y inicia la ronda, LB se mantiene para manejar y B es el paro.
+- **Sin control** aparece **Grabar ruta** / **Terminar grabación**, que manda `empezar` o `terminar` por `/orden_grabar`. Es lo único que publica el panel, y grabar no mueve el robot. **Iniciar ronda** queda bloqueado: sin control no hay paro (B).
+
+`grabar_ruta` guarda la ruta anterior como `rutas/ronda_FECHA.csv` (para recuperarla, copiarla sobre `ronda.csv`). No graba si no llega `/odom`. Para marcar máquinas debe estar encendido `lector_codigos`. Salir del panel no detiene la grabación.
 
 ### Desde otra computadora
 
-Todavía sin probar en la Raspberry. Entrar con un túnel y, en esa sesión, arrancar el panel:
+Entrar con un túnel y, en esa sesión, arrancar el panel:
 
 ```bash
 ssh -L 8765:localhost:8765 -L 8080:localhost:8080 colmibot@colmibot-desk.local

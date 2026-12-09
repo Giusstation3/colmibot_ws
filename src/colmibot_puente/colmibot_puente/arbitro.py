@@ -21,6 +21,7 @@ class Arbitro(Node):
         self.declare_parameter('boton_paro', 1)  # circulo, alterna el paro
         self.declare_parameter('frecuencia', 20.0)  # Hz
         self.declare_parameter('tiempo_limite', 0.5)  # s sin mensajes
+        self.declare_parameter('paro_inicial', False)  # arranca en paro
 
         p = self.get_parameter
         self.boton_mando = p('boton_mando').value
@@ -39,12 +40,14 @@ class Arbitro(Node):
         self.auto_hora = None
         self.joy_msg = None
         self.joy_hora = None
-        self.paro = False
+        self.paro = p('paro_inicial').value
         self.paro_ant = False  # para detectar el flanco de subida
 
         self.timer_ = self.create_timer(1.0 / p('frecuencia').value,
                                         self.publicar)
         self.get_logger().info('Arbitro listo, publicando en /cmd_vel')
+        if self.paro:
+            self.get_logger().info('Arranca en paro: el boton lo libera')
 
     def manual_cb(self, msg):
         self.manual_msg = msg

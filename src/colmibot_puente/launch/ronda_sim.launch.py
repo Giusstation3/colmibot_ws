@@ -47,6 +47,10 @@ def generate_launch_description():
         Node(package='colmibot_puente', executable='seguir_ruta',
              name='seguir_ruta', output='screen',
              parameters=[{'topico_odom': LaunchConfiguration('odom')}]),
+        # Graba la ruta con el boton X del control, con la misma odometria
+        Node(package='colmibot_puente', executable='grabar_ruta',
+             name='grabar_ruta', output='screen',
+             parameters=[{'topico_odom': LaunchConfiguration('odom')}]),
         # Lector, fotos y video web con la camara de Gazebo
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(

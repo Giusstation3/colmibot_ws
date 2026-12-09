@@ -14,7 +14,6 @@ import time
 from ament_index_python.packages import get_package_share_directory
 from panel_colmibot import evidencia
 from panel_colmibot.avance import Avance, escuchar
-from panel_colmibot.grabacion import Grabacion
 import rclpy
 from rclpy.signals import SignalHandlerOptions
 
@@ -45,7 +44,7 @@ class Panel:
     def __init__(self, datos, real=False):
         self.datos = datos
         self.real = real
-        self.grabacion = Grabacion(datos)
+        self.aviso = ''  # ultimo aviso del panel real
         self.candado = threading.RLock()
         self.urgente = threading.Event()  # se pidio "Detener todo"
         self.proc = None
@@ -87,20 +86,38 @@ class Panel:
         return {nombre: any(ruta in x for x in vivos)
                 for nombre, ruta in NODOS.items()}
 
-    def grabar_ruta(self):
-        hay_odom = bool(self.avance) and self.avance.hay_odom()
-        self.grabacion.iniciar(self.nodos(), hay_odom)
+    def grabar(self, orden):
+        """Empieza o termina la grabacion del grabar_ruta del servicio."""
+        a = self.avance
+        grabando = a.estado_grabacion() if a else None
+        if grabando is None:
+            self.aviso = 'grabar_ruta no responde: no se manda nada.'
+        elif orden == 'empezar' and a.control():
+            self.aviso = 'Con el control conectado se graba con X.'
+        elif orden == 'empezar' and not a.hay_odom():
+            self.aviso = 'No llega /odom: no se graba.'
+        elif grabando == (orden == 'empezar'):
+            self.aviso = ('Ya esta grabando.' if grabando
+                          else 'No se esta grabando.')
+        else:
+            a.ordenar_grabacion(orden)
+            self.aviso = ('Grabando: la ruta anterior se guarda con la fecha.'
+                          if orden == 'empezar' else 'Ruta guardada.')
 
     def estado_real(self):
         marcadas, fecha = self.ruta_guardada()
-        if self.avance:
-            self.avance.refrescar()
+        a = self.avance
+        if a:
+            a.refrescar()
+        ronda = evidencia.ultima_ronda(self.datos)
         return {
             'real': True, 'datos': self.datos, 'puntos': self.puntos_ruta(),
             'marcadas': marcadas, 'fecha': fecha,
-            'avance': self.avance and self.avance.resumen(),
-            'nodos': self.nodos(), 'propia': self.grabacion.propia(),
-            'aviso': self.grabacion.mensaje,
+            'avance': a and a.resumen(), 'nodos': self.nodos(),
+            'grabando': a.estado_grabacion() if a else None,
+            'control': bool(a) and a.control(),
+            'en_ronda': bool(ronda['ronda']) and not ronda['terminada'],
+            'aviso': self.aviso,
         }
 
     def estado(self):
@@ -374,9 +391,9 @@ def crear_manejador(panel, pagina):
                 self.responder(403, 'text/plain', b'no')
                 return
             if accion == 'grabar_ruta':
-                panel.grabar_ruta()
+                panel.grabar('empezar')
             elif accion == 'terminar_ruta':
-                panel.grabacion.terminar()
+                panel.grabar('terminar')
             elif accion == 'revisar':
                 panel.revisar()
             elif accion == 'lanzar':
@@ -413,7 +430,8 @@ def main():
     signal.signal(signal.SIGHUP, signal.default_int_handler)
     print(f'Panel en http://localhost:{PUERTO}  (datos en {datos})')
     if real:
-        print('Modo robot real: no mueve el robot; solo puede grabar la ruta.')
+        print('Modo robot real: no mueve el robot; solo empieza o termina '
+              'la grabacion de la ruta.')
     print('Ctrl+C una vez para salir.', flush=True)
     try:
         servidor.serve_forever()
@@ -423,7 +441,6 @@ def main():
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         panel.fase = 'cerrando'
         panel.cerrar_launch()
-        panel.grabacion.terminar()
         servidor.server_close()
         rclpy.try_shutdown()
         hilo.join(timeout=5)  # no salir con el hilo aun dentro de ROS
