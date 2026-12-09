@@ -1,4 +1,4 @@
-"""Ubica al robot en la ruta con /odom_giro, sin tocar seguir_ruta."""
+"""Ubica al robot en la ruta con su odometria, sin tocar seguir_ruta."""
 import csv
 import math
 import os
@@ -8,18 +8,47 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from std_msgs.msg import String
 
 
 class Avance(Node):
 
-    def __init__(self, datos):
+    def __init__(self, datos, real=False):
         super().__init__('panel_colmibot')
         self.archivo = os.path.join(datos, 'rutas', 'ronda.csv')
         self.candado = threading.Lock()
+        self.fecha = None
         self.reiniciar()
-        self.create_subscription(Odometry, '/odom_giro', self.odom_cb, 10)
+        self.create_subscription(Odometry, '/odom' if real else '/odom_giro',
+                                 self.odom_cb, 10)
+        if real:  # en simulacion esto se lee de la salida del launch
+            self.create_subscription(String, '/maquina_objetivo',
+                                     self.orden_cb, 10)
+            self.create_subscription(
+                String, '/llegada', lambda msg: self.llegar(msg.data), 10)
 
     def reiniciar(self):
+        with self.candado:
+            self.i = 0
+            self.pose = None
+        self.cargar()
+
+    def refrescar(self):
+        """Vuelve a leer la ruta si cambio (se esta grabando)."""
+        try:
+            fecha = os.path.getmtime(self.archivo)
+        except OSError:
+            fecha = None
+        if fecha != self.fecha:
+            self.fecha = fecha
+            self.cargar()
+
+    def orden_cb(self, msg):
+        if msg.data.strip().upper() == 'RONDA':
+            with self.candado:
+                self.i = 0
+
+    def cargar(self):
         ruta, largos, maquinas = [], [], {}
         try:
             with open(self.archivo) as f:
@@ -30,12 +59,11 @@ class Avance(Node):
                     ruta.append(punto)
                     if fila['codigo']:
                         maquinas.setdefault(fila['codigo'], k)
-        except (OSError, KeyError, ValueError):
+        except (OSError, KeyError, TypeError, ValueError):
             ruta, largos, maquinas = [], [], {}
         with self.candado:
             self.ruta, self.largos, self.maquinas = ruta, largos, maquinas
-            self.i = 0
-            self.pose = None
+            self.i = min(self.i, max(len(ruta) - 1, 0))
 
     def odom_cb(self, msg):
         p = msg.pose.pose.position
@@ -57,7 +85,8 @@ class Avance(Node):
             total = self.largos[-1] if self.largos else 0.0
             pct = round(100 * self.largos[self.i] / total) if total else 0
             return {'ruta': self.ruta, 'i': self.i, 'pose': self.pose,
-                    'pct': pct}
+                    'pct': pct, 'largo': total,
+                    'maquinas': self.maquinas}
 
 
 def escuchar(nodo):

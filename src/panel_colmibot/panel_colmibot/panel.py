@@ -81,9 +81,12 @@ class Panel:
     def estado_real(self):
         vivos = self.procesos()
         marcadas, fecha = self.ruta_guardada()
+        if self.avance:
+            self.avance.refrescar()
         return {
             'real': True, 'datos': self.datos, 'puntos': self.puntos_ruta(),
             'marcadas': marcadas, 'fecha': fecha,
+            'avance': self.avance and self.avance.resumen(),
             'nodos': {nombre: any(ruta in x for x in vivos)
                       for nombre, ruta in NODOS.items()},
         }
@@ -381,9 +384,10 @@ def main():
         get_package_share_directory('panel_colmibot'), 'web', 'index.html')
     panel = Panel(datos, real)
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-    panel.avance = Avance(datos)
-    threading.Thread(target=escuchar, args=(panel.avance,),
-                     daemon=True).start()
+    panel.avance = Avance(datos, real)
+    hilo = threading.Thread(target=escuchar, args=(panel.avance,),
+                            daemon=True)
+    hilo.start()
     servidor = ThreadingHTTPServer(('127.0.0.1', PUERTO),
                                    crear_manejador(panel, pagina))
     signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -403,6 +407,7 @@ def main():
         panel.cerrar_launch()
         servidor.server_close()
         rclpy.try_shutdown()
+        hilo.join(timeout=5)  # no salir con el hilo aun dentro de ROS
 
 
 if __name__ == '__main__':
