@@ -22,6 +22,8 @@ PATRON = ('gz sim|ruby.*gz|ros2 topic pub|lib/colmibot|parameter_bridge'
           '|web_video_server|joy_node|joy_robot_teleop')
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 MAQUINAS = ('M-01', 'M-02', 'M-03')
+# Si alguno corre, es el robot real: el panel no mata nada
+ROBOT_REAL = 'puente_esp32|ronda_real|camara_opencv|camara.launch'
 
 
 class Panel:
@@ -30,6 +32,7 @@ class Panel:
     def __init__(self, datos):
         self.datos = datos
         self.candado = threading.RLock()
+        self.urgente = threading.Event()  # se pidio "Detener todo"
         self.proc = None
         self.avance = None
         self.salida = deque(maxlen=200)
@@ -78,6 +81,9 @@ class Panel:
         return [x for x in res.stdout.splitlines()
                 if x.split()[0] not in propios and not re.search('panel_colmibot|apport', x)]
 
+    def robot_real(self):
+        return any(re.search(ROBOT_REAL, x) for x in self.procesos())
+
     def revisar(self):
         viejos = self.procesos()
         with self.candado:
@@ -95,6 +101,8 @@ class Panel:
                                     f'{maquina}.json')
                 if not os.path.exists(base):
                     return 'Primero una ronda completa con "Linea base".'
+        if self.robot_real():
+            return 'El robot real esta corriendo: no se lanza la simulacion.'
         if self.procesos():
             return 'Hay procesos viejos: usa "Detener todo".'
         return None
@@ -214,16 +222,22 @@ class Panel:
             return
         try:
             os.killpg(proc.pid, signal.SIGINT)
-            proc.wait(timeout=40)
+            limite = time.time() + 40
+            while proc.poll() is None and time.time() < limite:
+                if self.urgente.is_set():  # "Detener todo": 3 s y fuera
+                    limite = min(limite, time.time() + 3)
+                time.sleep(0.2)
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
+        proc.wait()
         self.proc = None
 
     def matar_sobrantes(self):
         for senal in (signal.SIGINT, signal.SIGKILL):
+            if self.robot_real():
+                return
             for linea in self.procesos():
                 try:
                     os.kill(int(linea.split()[0]), senal)
@@ -234,26 +248,36 @@ class Panel:
     def cerrar(self, todo):
         with self.candado:
             if self.fase == 'cerrando':
+                if todo:  # corta las esperas del cierre en curso
+                    self.urgente.set()
+                    self.mensaje = 'Deteniendo todo...'
                 return
+            self.urgente.clear()
+            if todo:
+                self.urgente.set()
             self.fase = 'cerrando'
-            self.mensaje = 'Cerrando...'
+            self.mensaje = 'Deteniendo todo...' if todo else 'Cerrando...'
 
         def tarea():
             limite = time.time() + 30
-            while not todo and self.sin_clip and time.time() < limite:
-                time.sleep(1)  # falta guardar el ultimo clip
+            while (not self.urgente.is_set() and self.sin_clip
+                   and time.time() < limite):
+                self.urgente.wait(1)  # falta guardar el ultimo clip
             self.cerrar_launch()
-            if todo:
+            self.urgente.wait(2)  # si ya es urgente, no espera
+            if self.urgente.is_set():
                 self.matar_sobrantes()
-            else:
-                time.sleep(2)
             quedan = self.procesos()
             with self.candado:
                 self.salida.extend(quedan)
                 antes = self.llegadas
-                self.reiniciar(f'Quedaron {len(quedan)} procesos: usa '
-                               '"Detener todo".' if quedan
-                               else 'Todo cerrado.')
+                texto = 'Todo cerrado.'
+                if any(re.search(ROBOT_REAL, x) for x in quedan):
+                    texto = 'Hay procesos del robot real: el panel no los toca.'
+                elif quedan:
+                    texto = (f'Quedaron {len(quedan)} procesos: usa '
+                             '"Detener todo".')
+                self.reiniciar(texto)
                 self.llegadas = antes
 
         threading.Thread(target=tarea, daemon=True).start()

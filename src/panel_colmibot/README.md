@@ -16,7 +16,7 @@ Abrir http://localhost:8765. Para salir, Ctrl+C en la terminal.
 1. **Revisar procesos viejos.**
 2. Elegir **Línea base** o **Detectar** y pulsar **Lanzar simulación**.
 3. Con el estado en "Lista", pulsar **Iniciar ronda completa** o una máquina.
-4. **Cerrar simulación** al terminar. **Detener todo** corta de inmediato.
+4. **Cerrar simulación** al terminar. **Detener todo** corta de inmediato, también si ya se está cerrando; si detecta el robot real, no toca sus procesos.
 
 Ir a una sola máquina no toma foto ni clip. Para otra ronda hay que cerrar y volver a lanzar.
 
