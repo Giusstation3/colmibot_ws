@@ -1,18 +1,18 @@
 """
-Prueba de la API Gemini Decisions con una foto de la camara.
+Cliente de la API Gemini Decisions para la camara del robot.
 
 Le manda una imagen y un juego de preguntas y muestra, para cada una,
-la respuesta, la confianza y un veredicto. Es solo una prueba: no mueve
-el robot ni usa ROS.
+la respuesta, la confianza y un veredicto. Lo usa tambien el nodo
+decisiones_vision. Solo usa la libreria estandar de Python.
 
 Hay dos juegos de preguntas:
     peligros  humo, llamas, persona, obstaculo, derrame y pieza suelta
     maquina   luz indicadora, alarma, proteccion abierta y fuga (al llegar)
 
 Uso:
-    python3 decisiones_camara.py peligros foto.jpg
-    python3 decisiones_camara.py maquina foto.jpg
-    python3 decisiones_camara.py peligros "http://10.10.6.157:8080/snapshot?topic=/image_raw"
+    ros2 run colmibot_camara decisiones peligros foto.jpg
+    ros2 run colmibot_camara decisiones maquina foto.jpg
+    ros2 run colmibot_camara decisiones peligros "http://<IP>:8080/snapshot?topic=/image_raw"
 
 La llave de la API se lee de la variable GEMINI_API_KEY o del archivo
 ~/.gemini_key. No se imprime ni se pasa como argumento.
