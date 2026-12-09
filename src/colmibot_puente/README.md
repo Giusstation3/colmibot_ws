@@ -82,7 +82,8 @@ En una ruta de 10 paradas el error final fue de 0.65 m y 12.2° con `/odom`, con
 ## Anclaje, obstáculos y choques
 
 - **Anclaje:** en cada máquina `seguir_ruta` repite las lecturas de ToF grabadas y corrige la odometría. El ángulo solo se corrige si las dos diagonales ven la máquina. A los 15 s se rinde (`ANCLAJE_FALLIDO`).
-- **Obstáculo** a menos de 0.25 m: se detiene (`OBSTACULO`), a los 3 s intenta rodearlo (`RODEAR`) y, si no puede, avisa para tomar el control con L1 (`OBSTACULO_ATORADO`).
+- **Obstáculo** a menos de 0.25 m al frente o de 0.15 m en las diagonales: se detiene (`OBSTACULO`), a los 3 s intenta rodearlo (`RODEAR`) y, si no puede, avisa para tomar el control con L1 (`OBSTACULO_ATORADO`).
+- **Rampa:** acelera y frena poco a poco (`acel_lineal` 0.5 m/s², `acel_angular` 3.0 rad/s²). La rampa y los 0.15 m no están confirmados en el robot real.
 - **Choque:** si la aceleración se aleja de la gravedad más de `umbral_choque` (5 m/s²), registra `CHOQUE`, termina la ronda y queda quieto hasta una orden nueva.
 
 ## Silencio al terminar la ronda

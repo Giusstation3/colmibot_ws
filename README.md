@@ -42,8 +42,13 @@ Repositorio del equipo para el Seminario de Titulación (ITAM). Contiene los paq
         │   ├── launch/
         │   │   ├── joy_turtle_teleop.launch.py
         │   │   └── joy_robot_teleop.launch.py
+        │   ├── scripts/conectar_control.sh  # empareja el control por Bluetooth
         │   ├── package.xml
         │   └── setup.py
+        ├── panel_colmibot/                # panel web de la simulación (JuanPa)
+        │   ├── panel_colmibot/            # panel, avance, evidencia
+        │   ├── web/index.html             # la página
+        │   └── README.md                  # cómo usarlo
         └── robot_description/             # modelo del robot
             ├── launch/
             │   ├── display.launch.py      # RViz + sliders de las ruedas
