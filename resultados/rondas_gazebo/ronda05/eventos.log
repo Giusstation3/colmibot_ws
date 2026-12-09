@@ -1,0 +1,20 @@
+2026-12-06 22:24:21 | INICIO_RONDA | /tmp/colmibot_ronda5/rondas/2026-12-06_22-24-21
+2026-12-06 22:24:39 | MANTENIMIENTO | M-01: sin mantenimiento registrado
+2026-12-06 22:24:39 | MANTENIMIENTO | M-01: mantenimiento registrado el 2026-11-20
+2026-12-06 22:24:43 | ANCLAJE | M-01 dx=0.040 dy=0.002 dtheta=-0.07 grados (lados frente)
+2026-12-06 22:24:43 | LLEGADA | M-01 x=1.485 y=0.000 theta=-1.559
+2026-12-06 22:24:43 | FOTO | M-01 /tmp/colmibot_ronda5/rondas/2026-12-06_22-24-21/2026-12-06_22-24-43_M-01.jpg
+2026-12-06 22:24:43 | CODIGO_CONFIRMADO | M-01
+2026-12-06 22:25:51 | MANTENIMIENTO | M-02: sin mantenimiento registrado
+2026-12-06 22:25:51 | MANTENIMIENTO | M-02: mantenimiento registrado el 2026-11-25
+2026-12-06 22:25:52 | ANCLAJE | M-02 dx=0.083 dy=0.002 dtheta=-0.07 grados (frente)
+2026-12-06 22:25:52 | LLEGADA | M-02 x=6.500 y=-0.014 theta=-1.402
+2026-12-06 22:25:52 | FOTO | M-02 /tmp/colmibot_ronda5/rondas/2026-12-06_22-24-21/2026-12-06_22-25-52_M-02.jpg
+2026-12-06 22:25:53 | CODIGO_CONFIRMADO | M-02
+2026-12-06 22:27:45 | MANTENIMIENTO | M-03: sin mantenimiento registrado
+2026-12-06 22:27:45 | MANTENIMIENTO | M-03: mantenimiento registrado el 2026-11-30
+2026-12-06 22:27:46 | ANCLAJE | M-03 dx=0.045 dy=0.002 dtheta=-0.07 grados (frente)
+2026-12-06 22:27:46 | LLEGADA | M-03 x=6.539 y=4.787 theta=1.609
+2026-12-06 22:27:46 | FOTO | M-03 /tmp/colmibot_ronda5/rondas/2026-12-06_22-24-21/2026-12-06_22-27-46_M-03.jpg
+2026-12-06 22:27:47 | CODIGO_CONFIRMADO | M-03
+2026-12-06 22:27:56 | FIN_RONDA | /tmp/colmibot_ronda5/rondas/2026-12-06_22-24-21

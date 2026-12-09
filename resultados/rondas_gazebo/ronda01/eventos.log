@@ -1,0 +1,23 @@
+2026-12-06 20:17:48 | INICIO_RONDA | /tmp/colmibot_ronda1/rondas/2026-12-06_20-17-48
+2026-12-06 20:18:07 | MANTENIMIENTO | M-01: sin mantenimiento registrado
+2026-12-06 20:18:07 | MANTENIMIENTO | M-01: mantenimiento registrado el 2026-11-20
+2026-12-06 20:18:07 | FOTO | M-01 /tmp/colmibot_ronda1/rondas/2026-12-06_20-17-48/2026-12-06_20-18-07_M-01.jpg
+2026-12-06 20:18:11 | ANCLAJE | M-01 dx=0.043 dy=0.004 dtheta=-0.16 grados (lados frente)
+2026-12-06 20:18:11 | LLEGADA | M-01 x=1.485 y=0.000 theta=-1.559
+2026-12-06 20:18:11 | CODIGO_CONFIRMADO | M-01
+2026-12-06 20:19:20 | MANTENIMIENTO | M-02: sin mantenimiento registrado
+2026-12-06 20:19:20 | FOTO | M-02 /tmp/colmibot_ronda1/rondas/2026-12-06_20-17-48/2026-12-06_20-19-20_M-02.jpg
+2026-12-06 20:19:20 | MANTENIMIENTO | M-02: mantenimiento registrado el 2026-11-25
+2026-12-06 20:19:22 | ANCLAJE | M-02 dx=0.091 dy=0.305 dtheta=-2.85 grados (frente)
+2026-12-06 20:19:22 | LLEGADA | M-02 x=6.500 y=-0.014 theta=-1.453
+2026-12-06 20:19:23 | CODIGO_CONFIRMADO | M-02
+2026-12-06 20:20:12 | OBSTACULO | izquierdo a 0.249 m
+2026-12-06 20:20:15 | OBSTACULO | izquierdo a 0.249 m
+2026-12-06 20:20:16 | OBSTACULO | izquierdo a 0.246 m
+2026-12-06 20:20:19 | RODEAR | por la derecha
+2026-12-06 20:20:36 | OBSTACULO | izquierdo a 0.244 m
+2026-12-06 20:20:39 | RODEAR | por la derecha
+2026-12-06 20:21:09 | OBSTACULO | izquierdo a 0.248 m
+2026-12-06 20:21:12 | RODEAR | por la derecha
+2026-12-06 20:21:19 | OBSTACULO_ATORADO | algo enfrente en el paso de lado
+2026-12-06 20:30:52 | FIN_RONDA | /tmp/colmibot_ronda1/rondas/2026-12-06_20-17-48
