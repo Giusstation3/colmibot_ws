@@ -47,6 +47,8 @@ def generate_launch_description():
              parameters=[{
                  # En el robot real arranca en paro: B lo libera
                  'paro_inicial': True,
+                 # Sin control, solo se mueve con el panel abierto
+                 'vigilar_panel': True,
                  'boton_mando': ParameterValue(
                      LaunchConfiguration('boton_mando'), value_type=int),
                  'boton_paro': ParameterValue(

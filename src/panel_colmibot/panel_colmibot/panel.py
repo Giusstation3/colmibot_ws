@@ -92,8 +92,8 @@ class Panel:
         grabando = a.estado_grabacion() if a else None
         if grabando is None:
             self.aviso = 'grabar_ruta no responde: no se manda nada.'
-        elif orden == 'empezar' and a.control():
-            self.aviso = 'Con el control conectado se graba con X.'
+        elif orden == 'empezar' and not a.control():
+            self.aviso = 'Conecta el control: sin el no se puede manejar.'
         elif orden == 'empezar' and not a.hay_odom():
             self.aviso = 'No llega /odom: no se graba.'
         elif grabando == (orden == 'empezar'):
@@ -104,11 +104,35 @@ class Panel:
             self.aviso = ('Grabando: la ruta anterior se guarda con la fecha.'
                           if orden == 'empezar' else 'Ruta guardada.')
 
+    def ronda(self):
+        """Inicia la ronda: manda RONDA y libera el paro."""
+        a = self.avance
+        if a.estado_paro() is None:
+            self.aviso = ('arbitro no avisa /paro (servicio sin actualizar): '
+                          'no se inicia desde el panel.')
+        elif a.estado_grabacion():
+            self.aviso = 'Se esta grabando: termina la grabacion primero.'
+        elif not a.hay_odom():
+            self.aviso = 'No llega /odom: no se inicia la ronda.'
+        elif not self.puntos_ruta():
+            self.aviso = 'No hay ruta grabada.'
+        else:
+            a.iniciar_ronda()
+            self.aviso = 'Ronda iniciada. Detener activa el paro.'
+
+    def parar(self):
+        if self.avance.estado_paro() is None:
+            self.aviso = 'arbitro no avisa /paro: usa B en el control.'
+            return
+        self.avance.ordenar_paro('parar')
+        self.aviso = 'Paro activado.'
+
     def estado_real(self):
         marcadas, fecha = self.ruta_guardada()
         a = self.avance
         if a:
             a.refrescar()
+            a.consulta()  # la pagina sigue abierta: late /panel_vivo
         ronda = evidencia.ultima_ronda(self.datos)
         return {
             'real': True, 'datos': self.datos, 'puntos': self.puntos_ruta(),
@@ -116,6 +140,7 @@ class Panel:
             'avance': a and a.resumen(), 'nodos': self.nodos(),
             'grabando': a.estado_grabacion() if a else None,
             'control': bool(a) and a.control(),
+            'paro': a.estado_paro() if a else None,
             'en_ronda': bool(ronda['ronda']) and not ronda['terminada'],
             'aviso': self.aviso,
         }
@@ -386,14 +411,20 @@ def crear_manejador(panel, pagina):
             largo = int(self.headers.get('Content-Length', 0))
             datos = json.loads(self.rfile.read(largo) or b'{}')
             accion = datos.get('accion')
-            # Con el robot real solo se acepta grabar la ruta
-            if panel.real != (accion in ('grabar_ruta', 'terminar_ruta')):
+            # Acciones del robot real y de la simulacion, sin mezclarse
+            reales = ('grabar_ruta', 'terminar_ruta', 'ronda_real',
+                      'parar_robot')
+            if panel.real != (accion in reales):
                 self.responder(403, 'text/plain', b'no')
                 return
             if accion == 'grabar_ruta':
                 panel.grabar('empezar')
             elif accion == 'terminar_ruta':
                 panel.grabar('terminar')
+            elif accion == 'ronda_real':
+                panel.ronda()
+            elif accion == 'parar_robot':
+                panel.parar()
             elif accion == 'revisar':
                 panel.revisar()
             elif accion == 'lanzar':
@@ -430,8 +461,8 @@ def main():
     signal.signal(signal.SIGHUP, signal.default_int_handler)
     print(f'Panel en http://localhost:{PUERTO}  (datos en {datos})')
     if real:
-        print('Modo robot real: no mueve el robot; solo empieza o termina '
-              'la grabacion de la ruta.')
+        print('Modo robot real: graba la ruta, inicia la ronda y activa el '
+              'paro. Detener no es un paro fisico: el boton B si.')
     print('Ctrl+C una vez para salir.', flush=True)
     try:
         servidor.serve_forever()

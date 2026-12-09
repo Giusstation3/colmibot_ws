@@ -7,7 +7,7 @@ Movimiento de COLMIBOT: puente con la ESP32, arbitraje de velocidad, grabación 
 | Ejecutable | Qué hace |
 |---|---|
 | `puente_esp32` | Manda `/cmd_vel` a la ESP32 por serial y publica `/odom`, `/joint_states`, `/imu/data_raw` y `/tof/*` con lo que ella envía |
-| `arbitro` | Publica `/cmd_vel` a 20 Hz: manual mientras se mantiene L1, automático si no. El círculo activa o libera el paro |
+| `arbitro` | Publica `/cmd_vel` a 20 Hz: manual mientras se mantiene L1, automático si no. El círculo (B en Xbox) o `/orden_paro` activan o liberan el paro; lo avisa en `/paro`. Con `vigilar_panel`, sin control ni `/panel_vivo` activa el paro |
 | `grabar_ruta` | Guarda la ruta en `rutas/ronda.csv` mientras se maneja el robot. Empieza y termina con X o con `/orden_grabar` |
 | `seguir_ruta` | Repite la ruta, se ancla en cada máquina, evita obstáculos y detecta choques |
 | `odometria_giro` | Publica `/odom_giro`: rumbo del giroscopio y distancia de las ruedas |
@@ -59,7 +59,7 @@ ros2 topic pub --once /maquina_objetivo std_msgs/msg/String "data: 'RONDA'"
 
 Manejar desde el inicio con L1 presionado y detenerse frente a cada máquina hasta que salga `Maquina M-0X`. **Al empezar, `grabar_ruta` sobrescribe `rutas/ronda.csv`**; antes guarda la anterior como `rutas/ronda_FECHA.csv` si tenía varios puntos. Sin `/odom` no empieza.
 
-**Iniciar la ronda.** Con **Y** (`boton_iniciar` de `seguir_ruta`, 3) o con `RONDA` en `/maquina_objetivo`. Y se ignora mientras se graba o si ya va una ronda. En el robot real, `arbitro` arranca en paro (`paro_inicial`): B lo libera.
+**Iniciar la ronda.** Con **Y** (`boton_iniciar` de `seguir_ruta`, 3) o con `RONDA` en `/maquina_objetivo`. Y se ignora mientras se graba o si ya va una ronda. En el robot real, `arbitro` arranca en paro (`paro_inicial`): B o `liberar` en `/orden_paro` lo liberan. Con `vigilar_panel` (solo `ronda_real`), si no llega `/joy` ni `/panel_vivo` durante `tiempo_panel` (0.75 s) activa el paro: sin control, el robot solo se mueve con la página del panel abierta.
 
 Para manejar con un script hay que apagar `seguir_ruta` y publicar en `/cmd_vel_auto`: `seguir_ruta` publica ceros ahí a 20 Hz todo el tiempo.
 
