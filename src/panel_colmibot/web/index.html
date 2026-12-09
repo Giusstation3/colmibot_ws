@@ -25,6 +25,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 #barra{height:14px;background:#e5e7eb;border-radius:7px;overflow:hidden}
 #lleno{height:14px;width:0;background:#0f766e}
 svg{background:#f9fafb;border-radius:8px}
+[hidden]{display:none!important}
 #ruta{overflow-wrap:anywhere}
 pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .peligro{background:#b42318;color:#fff;font-weight:600}
@@ -36,10 +37,10 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <main>
 <header>
 <h1>COLMIBOT</h1>
-<span>Simulación</span>
-<button class="rojo" id="detener">Detener todo</button>
+<span id="tipo">Simulación</span>
+<button class="rojo sim" id="detener">Detener todo</button>
 </header>
-<section style="flex:1 1 260px">
+<section id="mandos" style="flex:1 1 260px">
 <h2>1. Preparar</h2>
 <button id="revisar">Revisar procesos viejos</button>
 <button class="azul" id="lanzar">Lanzar simulación</button>
@@ -58,32 +59,43 @@ pre{margin:0;height:220px;overflow:auto;background:#111827;color:#e5e7eb;border-
 <span>Ir a una sola máquina no toma foto ni clip.</span>
 <span id="ruta"></span>
 </section>
+<section id="tablero" style="flex:1 1 260px" hidden>
+<h2>Robot real</h2>
+<div id="nodos" style="white-space:pre-line;line-height:1.8"></div>
+<button class="verde" id="ruta_nueva">Grabar ruta</button>
+<h2>Ruta guardada</h2>
+<span id="guardada" style="white-space:pre-line;overflow-wrap:anywhere"></span>
+<span>El panel no mueve el robot. Para grabar, maneja manteniendo LB; B es el paro.</span>
+</section>
 <section style="flex:999 1 460px;min-width:0">
 <div id="fase">Conectando...</div>
 <div id="mensaje"></div>
 <strong id="pct"></strong>
 <div id="barra"><div id="lleno"></div></div>
-<div class="fila" id="puntos">
+<div class="fila sim" id="puntos">
 <div data-m="M-01">M-01</div>
 <div data-m="M-02">M-02</div>
 <div data-m="M-03">M-03</div>
 </div>
 <div class="fila" style="flex-wrap:wrap">
 <svg viewBox="0 0 1000 700" style="flex:1 1 220px;align-self:flex-start">
+<g class="plano">
 <path d="M140 170h300v360H140zM560 170h300v360H560z" fill="#d1d5db"/>
 <circle cx="915" cy="250" r="20" fill="#6b7280"/>
 <circle cx="950" cy="430" r="20" fill="#6b7280"/>
+</g>
 <polyline id="rtodo" fill="none" stroke="#9ca3af" stroke-width="6" stroke-dasharray="14 12"/>
 <polyline id="rhecha" fill="none" stroke="#0f766e" stroke-width="12"/>
 <circle id="robot" cx="100" cy="590" r="24" fill="#1d4ed8"/>
-<g font-size="40" text-anchor="middle"><text x="250" y="675">M-01</text><text x="750" y="675">M-02</text><text x="750" y="60">M-03</text></g>
+<g id="marcas" font-size="40" text-anchor="middle"></g>
+<g class="plano" font-size="40" text-anchor="middle"><text x="250" y="675">M-01</text><text x="750" y="675">M-02</text><text x="750" y="60">M-03</text></g>
 </svg>
 <div style="flex:1 1 220px;align-self:flex-start;aspect-ratio:4/3;background:#111827;border-radius:8px;overflow:hidden;border:1px solid #d1d5db">
 <img id="camara" alt="C&aacute;mara en vivo" style="display:block;width:100%;visibility:hidden">
 </div>
 </div>
-<h2>Salida</h2>
-<pre id="salida"></pre>
+<h2 class="sim">Salida</h2>
+<pre id="salida" class="sim"></pre>
 </section>
 <section style="flex:1 1 100%;min-width:0">
 <h2>Evidencia de la última ronda</h2>
@@ -106,13 +118,87 @@ function marcar() {
   $('detectar').className = modo === 'detectar' ? 'elegido' : '';
 }
 let fase = 'apagado';
+let esReal = false;
+let grabandoAqui = false;
 
 function enviar(datos) {
   fetch('/accion', {method: 'POST', headers: {'X-Panel': '1'},
     body: JSON.stringify(datos)}).then(consultar);
 }
 
+function camara(viva) {
+  const cam = $('camara');
+  cam.onerror = () => cam.removeAttribute('src');
+  if (viva && !cam.getAttribute('src')) {
+    cam.src = 'http://' + location.hostname + ':8080/stream?topic=/image_raw';
+  }
+  if (!viva) cam.removeAttribute('src');
+  cam.style.visibility = viva ? 'visible' : 'hidden';
+}
+
+function mapaReal(a, enRonda) {
+  const todos = a.pose ? a.ruta.concat([a.pose]) : a.ruta;
+  const limites = (n) => [Math.min(...todos.map((q) => q[n])), Math.max(...todos.map((q) => q[n]))];
+  const [x0, x1] = limites(0);
+  const [y0, y1] = limites(1);
+  // Misma escala en los dos ejes; minimo 1 m para no agrandar de mas
+  const k = Math.min(880 / Math.max(x1 - x0, 1), 580 / Math.max(y1 - y0, 1));
+  const xy = (q) => [500 + (q[0] - (x0 + x1) / 2) * k, 350 - (q[1] - (y0 + y1) / 2) * k];
+  $('rtodo').setAttribute('points', a.ruta.map(xy).join(' '));
+  $('rhecha').setAttribute('points', enRonda ? a.ruta.slice(0, a.i + 1).map(xy).join(' ') : '');
+  $('robot').toggleAttribute('hidden', !a.pose);
+  if (a.pose) {
+    $('robot').setAttribute('cx', xy(a.pose)[0]);
+    $('robot').setAttribute('cy', xy(a.pose)[1]);
+  }
+  $('marcas').replaceChildren(...Object.entries(a.maquinas).flatMap(([codigo, i]) => {
+    const [x, y] = xy(a.ruta[i]);
+    const punto = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    const texto = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    [['cx', x], ['cy', y], ['r', 14], ['fill', '#111827']].forEach(([n, v]) => punto.setAttribute(n, v));
+    [['x', x], ['y', y - 24]].forEach(([n, v]) => texto.setAttribute(n, v));
+    texto.textContent = codigo;
+    return [punto, texto];
+  }));
+  $('pct').textContent = enRonda ? a.pct + '% de la ruta (aproximado)' :
+    a.ruta.length ? 'Ruta de ' + a.largo.toFixed(1) + ' m' : '';
+  $('barra').hidden = !enRonda;
+  $('lleno').style.width = a.pct + '%';
+}
+
+function pintarReal(e) {
+  if (!esReal) {
+    esReal = true;
+    $('tipo').textContent = 'Robot real';
+    $('mandos').hidden = true;
+    $('tablero').hidden = false;
+    document.querySelectorAll('.sim, .plano').forEach((x) => x.toggleAttribute('hidden', true));
+    revisarEvidencia();
+  }
+  const n = e.nodos;
+  const grabando = n.grabando || e.propia;
+  grabandoAqui = e.propia;
+  $('ruta_nueva').textContent = e.propia ? 'Terminar grabación' : 'Grabar ruta';
+  $('ruta_nueva').disabled = n.grabando && !e.propia;
+  $('fase').textContent = grabando ? 'Grabando ruta' : n.ronda ? 'Modo ronda' :
+    n.puente ? 'Robot encendido' : n.camara || n.video ? 'Solo cámara' : 'Robot apagado';
+  $('mensaje').textContent = (grabando ? 'Maneja con el control: la ruta se guarda sola. ' : '') + e.aviso;
+  $('nodos').textContent = [['Puente ESP32', n.puente], ['Cámara', n.camara],
+    ['Video', n.video], ['Grabación de ruta', n.grabando], ['Seguir ruta', n.ronda],
+    ['Lector de códigos', n.lector], ['Control', n.control]]
+    .map(([texto, vivo]) => texto + ': ' + (vivo ? 'encendido' : 'apagado')).join('\n');
+  $('guardada').textContent = !e.puntos ? 'Sin ruta en ' + e.datos :
+    e.puntos + ' puntos · ' + e.fecha + '\nMáquinas: ' +
+    (e.marcadas.join(', ') || 'ninguna') + '\n' + e.datos;
+  if (e.avance) mapaReal(e.avance, n.ronda && !grabando);
+  camara(n.video);
+}
+
 function pintar(e) {
+  if (e.real) {
+    pintarReal(e);
+    return;
+  }
   fase = e.fase;
   $('fase').textContent = NOMBRES[e.fase];
   $('mensaje').textContent = e.mensaje;
@@ -156,13 +242,7 @@ function mapa(a, viva) {
     $('pct').textContent = a.pct + '% de la ruta (aproximado)';
     $('lleno').style.width = a.pct + '%';
   }
-  const cam = $('camara');
-  cam.onerror = () => cam.removeAttribute('src');
-  if (viva && !cam.getAttribute('src')) {
-    cam.src = 'http://' + location.hostname + ':8080/stream?topic=/image_raw';
-  }
-  if (!viva) cam.removeAttribute('src');
-  cam.style.visibility = viva ? 'visible' : 'hidden';
+  camara(viva);
 }
 
 function consultar() {
@@ -172,6 +252,13 @@ function consultar() {
   });
 }
 
+$('ruta_nueva').onclick = () => {
+  if (grabandoAqui) {
+    enviar({accion: 'terminar_ruta'});
+  } else if (confirm('Se va a reemplazar la ruta actual (se guarda una copia). ¿Empezar a grabar?')) {
+    enviar({accion: 'grabar_ruta'});
+  }
+};
 $('revisar').onclick = () => enviar({accion: 'revisar'});
 $('detener').onclick = () => enviar({accion: 'detener'});
 $('lanzar').onclick = () => enviar(fase === 'apagado' ?
@@ -215,7 +302,7 @@ function tarjeta(codigo, d) {
   }
   caja.append(nuevo('span', 'Sonido: ' + (d.sonido || 'sin aviso')),
     nuevo('span', d.mantenimiento ? d.mantenimiento[0].toUpperCase() + d.mantenimiento.slice(1) : 'Mantenimiento: sin consulta'));
-  if (d.sonido) {
+  if (d.sonido && !esReal) {
     const audio = nuevo('audio');
     audio.controls = true;
     audio.preload = 'none';
@@ -232,7 +319,7 @@ function evidencia(e) {
   const codigos = Object.keys(e.maquinas);
   while (lista.children.length > codigos.length) lista.lastChild.remove();
   codigos.forEach((codigo, n) => {
-    const texto = JSON.stringify([e.ronda, e.maquinas[codigo]]);
+    const texto = JSON.stringify([esReal, e.ronda, e.maquinas[codigo]]);
     const actual = lista.children[n];
     // Solo se vuelve a dibujar si cambio, para no cortar un clip
     if (actual && actual.dataset.texto === texto) return;

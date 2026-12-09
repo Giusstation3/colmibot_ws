@@ -1,17 +1,20 @@
 """Panel web de COLMIBOT: lanza la simulacion y manda ordenes con botones."""
 from collections import deque
+import csv
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 
 from ament_index_python.packages import get_package_share_directory
 from panel_colmibot import evidencia
 from panel_colmibot.avance import Avance, escuchar
+from panel_colmibot.grabacion import Grabacion
 import rclpy
 from rclpy.signals import SignalHandlerOptions
 
@@ -22,14 +25,29 @@ PATRON = ('gz sim|ruby.*gz|ros2 topic pub|lib/colmibot|parameter_bridge'
           '|web_video_server|joy_node|joy_robot_teleop')
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 MAQUINAS = ('M-01', 'M-02', 'M-03')
+# Si alguno corre, es el robot real: el panel no mata nada
+ROBOT_REAL = 'puente_esp32|ronda_real|camara_opencv|camara.launch'
+# Lo que se vigila con el robot real
+NODOS = {
+    'puente': 'lib/colmibot_puente/puente_esp32',
+    'camara': 'lib/colmibot_camara/camara_opencv',
+    'video': 'lib/web_video_server/web_video_server',
+    'grabando': 'lib/colmibot_puente/grabar_ruta',
+    'ronda': 'lib/colmibot_puente/seguir_ruta',
+    'lector': 'lib/colmibot_camara/lector_codigos',
+    'control': 'lib/joy/joy_node',
+}
 
 
 class Panel:
-    """Estado de la simulacion lanzada desde el panel."""
+    """Simulacion lanzada desde el panel, o vista del robot real."""
 
-    def __init__(self, datos):
+    def __init__(self, datos, real=False):
         self.datos = datos
+        self.real = real
+        self.grabacion = Grabacion(datos)
         self.candado = threading.RLock()
+        self.urgente = threading.Event()  # se pidio "Detener todo"
         self.proc = None
         self.avance = None
         self.salida = deque(maxlen=200)
@@ -52,7 +70,42 @@ class Panel:
         except OSError:
             return 0
 
+    def ruta_guardada(self):
+        """Maquinas marcadas en ronda.csv y cuando se guardo."""
+        archivo = os.path.join(self.datos, 'rutas', 'ronda.csv')
+        try:
+            with open(archivo, encoding='utf-8') as f:
+                codigos = [x['codigo'] for x in csv.DictReader(f)
+                           if x.get('codigo')]
+            hora = time.localtime(os.path.getmtime(archivo))
+        except OSError:
+            return [], ''
+        return codigos, time.strftime('%d/%m %H:%M', hora)
+
+    def nodos(self):
+        vivos = self.procesos()
+        return {nombre: any(ruta in x for x in vivos)
+                for nombre, ruta in NODOS.items()}
+
+    def grabar_ruta(self):
+        hay_odom = bool(self.avance) and self.avance.hay_odom()
+        self.grabacion.iniciar(self.nodos(), hay_odom)
+
+    def estado_real(self):
+        marcadas, fecha = self.ruta_guardada()
+        if self.avance:
+            self.avance.refrescar()
+        return {
+            'real': True, 'datos': self.datos, 'puntos': self.puntos_ruta(),
+            'marcadas': marcadas, 'fecha': fecha,
+            'avance': self.avance and self.avance.resumen(),
+            'nodos': self.nodos(), 'propia': self.grabacion.propia(),
+            'aviso': self.grabacion.mensaje,
+        }
+
     def estado(self):
+        if self.real:
+            return self.estado_real()
         with self.candado:
             murio = self.proc is not None and self.proc.poll() is not None
             if murio and self.fase != 'cerrando':
@@ -78,6 +131,9 @@ class Panel:
         return [x for x in res.stdout.splitlines()
                 if x.split()[0] not in propios and not re.search('panel_colmibot|apport', x)]
 
+    def robot_real(self):
+        return any(re.search(ROBOT_REAL, x) for x in self.procesos())
+
     def revisar(self):
         viejos = self.procesos()
         with self.candado:
@@ -95,6 +151,8 @@ class Panel:
                                     f'{maquina}.json')
                 if not os.path.exists(base):
                     return 'Primero una ronda completa con "Linea base".'
+        if self.robot_real():
+            return 'El robot real esta corriendo: no se lanza la simulacion.'
         if self.procesos():
             return 'Hay procesos viejos: usa "Detener todo".'
         return None
@@ -214,16 +272,22 @@ class Panel:
             return
         try:
             os.killpg(proc.pid, signal.SIGINT)
-            proc.wait(timeout=40)
+            limite = time.time() + 40
+            while proc.poll() is None and time.time() < limite:
+                if self.urgente.is_set():  # "Detener todo": 3 s y fuera
+                    limite = min(limite, time.time() + 3)
+                time.sleep(0.2)
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
+        proc.wait()
         self.proc = None
 
     def matar_sobrantes(self):
         for senal in (signal.SIGINT, signal.SIGKILL):
+            if self.robot_real():
+                return
             for linea in self.procesos():
                 try:
                     os.kill(int(linea.split()[0]), senal)
@@ -234,26 +298,36 @@ class Panel:
     def cerrar(self, todo):
         with self.candado:
             if self.fase == 'cerrando':
+                if todo:  # corta las esperas del cierre en curso
+                    self.urgente.set()
+                    self.mensaje = 'Deteniendo todo...'
                 return
+            self.urgente.clear()
+            if todo:
+                self.urgente.set()
             self.fase = 'cerrando'
-            self.mensaje = 'Cerrando...'
+            self.mensaje = 'Deteniendo todo...' if todo else 'Cerrando...'
 
         def tarea():
             limite = time.time() + 30
-            while not todo and self.sin_clip and time.time() < limite:
-                time.sleep(1)  # falta guardar el ultimo clip
+            while (not self.urgente.is_set() and self.sin_clip
+                   and time.time() < limite):
+                self.urgente.wait(1)  # falta guardar el ultimo clip
             self.cerrar_launch()
-            if todo:
+            self.urgente.wait(2)  # si ya es urgente, no espera
+            if self.urgente.is_set():
                 self.matar_sobrantes()
-            else:
-                time.sleep(2)
             quedan = self.procesos()
             with self.candado:
                 self.salida.extend(quedan)
                 antes = self.llegadas
-                self.reiniciar(f'Quedaron {len(quedan)} procesos: usa '
-                               '"Detener todo".' if quedan
-                               else 'Todo cerrado.')
+                texto = 'Todo cerrado.'
+                if any(re.search(ROBOT_REAL, x) for x in quedan):
+                    texto = 'Hay procesos del robot real: el panel no los toca.'
+                elif quedan:
+                    texto = (f'Quedaron {len(quedan)} procesos: usa '
+                             '"Detener todo".')
+                self.reiniciar(texto)
                 self.llegadas = antes
 
         threading.Thread(target=tarea, daemon=True).start()
@@ -295,7 +369,15 @@ def crear_manejador(panel, pagina):
             largo = int(self.headers.get('Content-Length', 0))
             datos = json.loads(self.rfile.read(largo) or b'{}')
             accion = datos.get('accion')
-            if accion == 'revisar':
+            # Con el robot real solo se acepta grabar la ruta
+            if panel.real != (accion in ('grabar_ruta', 'terminar_ruta')):
+                self.responder(403, 'text/plain', b'no')
+                return
+            if accion == 'grabar_ruta':
+                panel.grabar_ruta()
+            elif accion == 'terminar_ruta':
+                panel.grabacion.terminar()
+            elif accion == 'revisar':
                 panel.revisar()
             elif accion == 'lanzar':
                 panel.lanzar(datos.get('modo'))
@@ -312,21 +394,26 @@ def crear_manejador(panel, pagina):
 
 
 def main():
-    datos = os.path.expanduser(
-        os.environ.get('COLMIBOT_PANEL_DATOS') or '~/colmibot_panel_datos')
+    real = 'real' in sys.argv[1:]
+    variable, carpeta = (('COLMIBOT_DATOS', '~/colmibot_datos') if real else
+                         ('COLMIBOT_PANEL_DATOS', '~/colmibot_panel_datos'))
+    datos = os.path.expanduser(os.environ.get(variable) or carpeta)
     pagina = os.path.join(
         get_package_share_directory('panel_colmibot'), 'web', 'index.html')
-    panel = Panel(datos)
+    panel = Panel(datos, real)
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-    panel.avance = Avance(datos)
-    threading.Thread(target=escuchar, args=(panel.avance,),
-                     daemon=True).start()
+    panel.avance = Avance(datos, real)
+    hilo = threading.Thread(target=escuchar, args=(panel.avance,),
+                            daemon=True)
+    hilo.start()
     servidor = ThreadingHTTPServer(('127.0.0.1', PUERTO),
                                    crear_manejador(panel, pagina))
     signal.signal(signal.SIGINT, signal.default_int_handler)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     signal.signal(signal.SIGHUP, signal.default_int_handler)
     print(f'Panel en http://localhost:{PUERTO}  (datos en {datos})')
+    if real:
+        print('Modo robot real: no mueve el robot; solo puede grabar la ruta.')
     print('Ctrl+C una vez para salir.', flush=True)
     try:
         servidor.serve_forever()
@@ -336,8 +423,10 @@ def main():
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         panel.fase = 'cerrando'
         panel.cerrar_launch()
+        panel.grabacion.terminar()
         servidor.server_close()
         rclpy.try_shutdown()
+        hilo.join(timeout=5)  # no salir con el hilo aun dentro de ROS
 
 
 if __name__ == '__main__':
